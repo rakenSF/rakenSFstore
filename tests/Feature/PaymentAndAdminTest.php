@@ -1,0 +1,174 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Address;
+use App\Models\Order;
+use App\Models\Product;
+use App\Models\ProductVariant;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class PaymentAndAdminTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $client;
+
+    private User $admin;
+
+    private ProductVariant $variant;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['services.payments.webhook_secret' => 'test-secret']);
+
+        $this->client = User::factory()->create();
+        $this->admin = User::factory()->admin()->create();
+        $this->variant = ProductVariant::factory()->for(Product::factory())->create(['price' => 50, 'stock' => 10]);
+    }
+
+    private function placeOrder(int $qty = 2): Order
+    {
+        $address = Address::factory()->for($this->client)->create();
+        $this->actingAs($this->client)->postJson('/api/cart/items', ['variant_id' => $this->variant->id, 'quantity' => $qty]);
+        $id = $this->postJson('/api/orders', ['address_id' => $address->id, 'payment_method' => 'simulado'])->json('id');
+
+        return Order::findOrFail($id);
+    }
+
+    private function signedWebhook(array $payload, string $secret = 'test-secret')
+    {
+        $body = json_encode($payload);
+
+        return $this->call('POST', '/api/webhooks/payments/simulado', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_X_SIGNATURE' => hash_hmac('sha256', $body, $secret),
+        ], $body);
+    }
+
+    public function test_webhook_requires_valid_signature_and_is_idempotent(): void
+    {
+        $order = $this->placeOrder();
+        $payment = $order->payments()->first();
+        $payment->update(['transaction_id' => 'TX-1']);
+
+        $this->signedWebhook(['transaction_id' => 'TX-1', 'status' => 'aprobado'], 'otro')->assertUnauthorized();
+        $this->assertSame('pendiente', $order->fresh()->status->value);
+
+        $this->signedWebhook(['transaction_id' => 'TX-1', 'status' => 'aprobado'])->assertOk();
+        $this->signedWebhook(['transaction_id' => 'TX-1', 'status' => 'aprobado'])->assertOk();
+
+        $this->assertSame('pagado', $order->fresh()->status->value);
+        $this->assertSame('aprobado', $payment->fresh()->status->value);
+    }
+
+    public function test_admin_status_transitions_and_cancel_restores_stock(): void
+    {
+        $order = $this->placeOrder(3);
+        $this->assertSame(7, $this->variant->fresh()->stock);
+        $this->actingAs($this->admin);
+
+        $this->patchJson("/api/admin/orders/{$order->id}/status", ['status' => 'enviado'])
+            ->assertUnprocessable(); // pendiente -> enviado no está permitido
+
+        $this->patchJson("/api/admin/orders/{$order->id}/status", ['status' => 'pagado'])->assertOk()
+            ->assertJsonPath('payment.status', 'aprobado');
+        $this->patchJson("/api/admin/orders/{$order->id}/status", ['status' => 'preparando'])->assertOk();
+        $this->patchJson("/api/admin/orders/{$order->id}/status", ['status' => 'cancelado'])->assertOk()
+            ->assertJsonPath('payment.status', 'reembolsado');
+
+        $this->assertSame(10, $this->variant->fresh()->stock);
+    }
+
+    public function test_reviews_require_purchase_and_start_unapproved(): void
+    {
+        $productId = $this->variant->product_id;
+
+        $this->actingAs($this->client)
+            ->postJson('/api/reviews', ['product_id' => $productId, 'rating' => 5])
+            ->assertJsonValidationErrors('product_id');
+
+        $order = $this->placeOrder();
+        $this->actingAs($this->client)->postJson("/api/orders/{$order->id}/pay")->assertOk();
+
+        $reviewId = $this->postJson('/api/reviews', ['product_id' => $productId, 'rating' => 4, 'comment' => 'Bueno'])
+            ->assertCreated()->assertJsonPath('approved', false)->json('id');
+
+        $this->postJson('/api/reviews', ['product_id' => $productId, 'rating' => 1])
+            ->assertJsonValidationErrors('product_id'); // una reseña por producto
+
+        $slug = $this->variant->product->slug;
+        $this->getJson("/api/products/{$slug}")->assertJsonCount(0, 'reviews');
+
+        $this->actingAs($this->admin)->patchJson("/api/admin/reviews/{$reviewId}", ['approved' => true])->assertOk();
+        $this->getJson("/api/products/{$slug}")->assertJsonCount(1, 'reviews')->assertJsonPath('rating', 4);
+    }
+
+    public function test_admin_product_crud_with_variants_and_images(): void
+    {
+        Storage::fake('public');
+        $category = \App\Models\Category::factory()->create();
+        $this->actingAs($this->admin);
+
+        $id = $this->postJson('/api/admin/products', [
+            'category_id' => $category->id,
+            'name' => 'Polo Básico',
+            'variants' => [
+                ['sku' => 'POLO-S', 'price' => 39.9, 'stock' => 10],
+                ['sku' => 'POLO-M', 'price' => 39.9, 'stock' => 5],
+            ],
+        ])->assertCreated()->assertJsonPath('slug', 'polo-basico')->assertJsonCount(2, 'variants')->json('id');
+
+        $this->postJson("/api/admin/products/{$id}/images", [
+            'images' => [UploadedFile::fake()->image('a.jpg'), UploadedFile::fake()->image('b.png')],
+        ])->assertCreated()->assertJsonCount(2);
+
+        $this->postJson("/api/admin/products/{$id}/images", [
+            'images' => [UploadedFile::fake()->create('x.svg', 10, 'image/svg+xml')],
+        ])->assertUnprocessable();
+
+        $this->putJson("/api/admin/products/{$id}", ['active' => false])->assertOk()->assertJsonPath('active', false);
+        $this->deleteJson("/api/admin/products/{$id}")->assertNoContent();
+    }
+
+    public function test_product_with_sales_cannot_be_deleted(): void
+    {
+        $this->placeOrder();
+
+        $this->actingAs($this->admin)
+            ->deleteJson("/api/admin/products/{$this->variant->product_id}")
+            ->assertStatus(409);
+    }
+
+    public function test_reports_summarize_paid_orders(): void
+    {
+        $order = $this->placeOrder(2);
+        $this->actingAs($this->client)->postJson("/api/orders/{$order->id}/pay")->assertOk();
+
+        $this->actingAs($this->admin)->getJson('/api/admin/reports')
+            ->assertOk()
+            ->assertJsonPath('revenue', 100)
+            ->assertJsonPath('paid_orders', 1)
+            ->assertJsonPath('orders_by_status.pagado', 1)
+            ->assertJsonPath('top_products.0.units', 2);
+    }
+
+    public function test_deactivating_a_user_revokes_tokens(): void
+    {
+        $this->client->createToken('spa');
+
+        $this->actingAs($this->admin)
+            ->patchJson("/api/admin/users/{$this->client->id}/active", ['active' => false])
+            ->assertOk()->assertJsonPath('active', false);
+
+        $this->assertSame(0, $this->client->tokens()->count());
+
+        $this->patchJson("/api/admin/users/{$this->admin->id}/active", ['active' => false])->assertUnprocessable();
+    }
+}
