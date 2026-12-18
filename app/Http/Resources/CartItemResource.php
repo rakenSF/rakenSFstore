@@ -30,7 +30,7 @@ class CartItemResource extends JsonResource
                 'name' => $product->name,
                 'slug' => $product->slug,
                 'active' => $product->active,
-                'image' => $product->images->first()?->url(),
+                'image' => $product->coverImage?->url(),
                 'category' => $product->category?->slug,
             ],
             'line_total' => round((float) $variant->price * $this->quantity, 2),

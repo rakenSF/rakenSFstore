@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import Alert from '../components/Alert'
 import Icon from '../components/Icon'
@@ -131,16 +131,24 @@ export default function Catalog() {
   const categories = useApi('/categories')
   const { category, parent } = findCategory(categories.data, f.category)
 
+  // Cada cambio parte de la URL más reciente, aunque la anterior aún no se haya aplicado:
+  // así dos clics seguidos no se pisan entre sí.
+  const pendingParams = useRef(null)
+  useEffect(() => {
+    pendingParams.current = null
+  }, [searchParams])
+
   const update = (mutate) => {
-    const next = new URLSearchParams(searchParams)
+    const next = new URLSearchParams(pendingParams.current ?? searchParams)
     mutate(next)
     next.delete('page')
+    pendingParams.current = next
     setSearchParams(next)
   }
 
   const toggleBrand = (id) =>
     update((next) => {
-      const set = new Set(f.brands)
+      const set = new Set(readFilters(next).brands)
       if (set.has(id)) set.delete(id)
       else set.add(id)
       if (set.size) next.set('brands', [...set].join(','))

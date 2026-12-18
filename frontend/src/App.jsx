@@ -1,45 +1,48 @@
+import { lazy } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
-import Addresses from './pages/Addresses'
-import Brands from './pages/Brands'
 import Cart from './pages/Cart'
 import Catalog from './pages/Catalog'
-import Checkout from './pages/Checkout'
-import Contact from './pages/Contact'
-import DocumentView from './pages/DocumentView'
-import Favorites from './pages/Favorites'
-import GuestOrder from './pages/GuestOrder'
 import Home from './pages/Home'
-import Login from './pages/Login'
 import NotFound from './pages/NotFound'
-import OrderDetail from './pages/OrderDetail'
-import Orders from './pages/Orders'
 import ProductDetail from './pages/ProductDetail'
-import Register from './pages/Register'
-import AdminBanners from './pages/admin/AdminBanners'
-import AdminBrands from './pages/admin/AdminBrands'
-import AdminCategories from './pages/admin/AdminCategories'
-import AdminCoupons from './pages/admin/AdminCoupons'
-import AdminDocuments from './pages/admin/AdminDocuments'
-import AdminInventory from './pages/admin/AdminInventory'
-import AdminKardex from './pages/admin/AdminKardex'
-import AdminLayout from './pages/admin/AdminLayout'
-import AdminOrderDetail from './pages/admin/AdminOrderDetail'
-import AdminOrders from './pages/admin/AdminOrders'
-import AdminProductEdit from './pages/admin/AdminProductEdit'
-import AdminProducts from './pages/admin/AdminProducts'
-import AdminPurchaseDetail from './pages/admin/AdminPurchaseDetail'
-import AdminPurchaseForm from './pages/admin/AdminPurchaseForm'
-import AdminPurchases from './pages/admin/AdminPurchases'
-import AdminReviews from './pages/admin/AdminReviews'
-import AdminSuppliers from './pages/admin/AdminSuppliers'
-import AdminUsers from './pages/admin/AdminUsers'
-import Dashboard from './pages/admin/Dashboard'
-import Pos from './pages/pos/Pos'
-import PosLayout from './pages/pos/PosLayout'
-import PosSales from './pages/pos/PosSales'
-import PosStock from './pages/pos/PosStock'
+
+// Lo que no es la compra principal (checkout, cuenta, caja y panel admin) se descarga solo al abrirlo.
+const Addresses = lazy(() => import('./pages/Addresses'))
+const Brands = lazy(() => import('./pages/Brands'))
+const Checkout = lazy(() => import('./pages/Checkout'))
+const Contact = lazy(() => import('./pages/Contact'))
+const DocumentView = lazy(() => import('./pages/DocumentView'))
+const Favorites = lazy(() => import('./pages/Favorites'))
+const GuestOrder = lazy(() => import('./pages/GuestOrder'))
+const Login = lazy(() => import('./pages/Login'))
+const OrderDetail = lazy(() => import('./pages/OrderDetail'))
+const Orders = lazy(() => import('./pages/Orders'))
+const Register = lazy(() => import('./pages/Register'))
+const AdminBanners = lazy(() => import('./pages/admin/AdminBanners'))
+const AdminBrands = lazy(() => import('./pages/admin/AdminBrands'))
+const AdminCategories = lazy(() => import('./pages/admin/AdminCategories'))
+const AdminCoupons = lazy(() => import('./pages/admin/AdminCoupons'))
+const AdminDocuments = lazy(() => import('./pages/admin/AdminDocuments'))
+const AdminInventory = lazy(() => import('./pages/admin/AdminInventory'))
+const AdminKardex = lazy(() => import('./pages/admin/AdminKardex'))
+const AdminLayout = lazy(() => import('./pages/admin/AdminLayout'))
+const AdminOrderDetail = lazy(() => import('./pages/admin/AdminOrderDetail'))
+const AdminOrders = lazy(() => import('./pages/admin/AdminOrders'))
+const AdminProductEdit = lazy(() => import('./pages/admin/AdminProductEdit'))
+const AdminProducts = lazy(() => import('./pages/admin/AdminProducts'))
+const AdminPurchaseDetail = lazy(() => import('./pages/admin/AdminPurchaseDetail'))
+const AdminPurchaseForm = lazy(() => import('./pages/admin/AdminPurchaseForm'))
+const AdminPurchases = lazy(() => import('./pages/admin/AdminPurchases'))
+const AdminReviews = lazy(() => import('./pages/admin/AdminReviews'))
+const AdminSuppliers = lazy(() => import('./pages/admin/AdminSuppliers'))
+const AdminUsers = lazy(() => import('./pages/admin/AdminUsers'))
+const Dashboard = lazy(() => import('./pages/admin/Dashboard'))
+const Pos = lazy(() => import('./pages/pos/Pos'))
+const PosLayout = lazy(() => import('./pages/pos/PosLayout'))
+const PosSales = lazy(() => import('./pages/pos/PosSales'))
+const PosStock = lazy(() => import('./pages/pos/PosStock'))
 
 export default function App() {
   return (

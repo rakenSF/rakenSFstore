@@ -1,3 +1,5 @@
+import { Suspense } from 'react'
+import Loader from '../../components/Loader'
 import { NavLink, Outlet } from 'react-router-dom'
 
 // Menú del panel agrupado por área.
@@ -62,7 +64,9 @@ export default function AdminLayout() {
         ))}
       </aside>
       <section className="admin-content">
-        <Outlet />
+        <Suspense fallback={<Loader />}>
+          <Outlet />
+        </Suspense>
       </section>
     </div>
   )

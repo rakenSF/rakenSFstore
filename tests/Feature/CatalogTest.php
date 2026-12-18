@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\ProductSpec;
 use App\Models\ProductVariant;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
 
 class CatalogTest extends TestCase
@@ -112,6 +113,51 @@ class CatalogTest extends TestCase
             ->assertJsonPath('specs.0.name', 'Resolución')
             ->assertJsonCount(2, 'specs.0.values')
             ->assertJsonPath('price.min', 100);
+    }
+
+    public function test_facets_are_cached_until_the_catalog_changes(): void
+    {
+        // Como en producción: la caché serializa lo que guarda (solo admite datos simples).
+        config(['cache.stores.array.serialize' => true]);
+        Cache::purge('array');
+
+        $category = Category::factory()->create(['slug' => 'camaras']);
+        $product = Product::factory()->for($category)->for(Brand::factory()->create(['name' => 'EZVIZ']))->create();
+        $variant = ProductVariant::factory()->for($product)->create(['price' => 100]);
+        ProductSpec::factory()->for($product)->create(['name' => 'Tipo', 'value' => 'Interior']);
+        $other = Product::factory()->for($category)->for($product->brand)->create();
+        ProductVariant::factory()->for($other)->create(['price' => 80]);
+        ProductSpec::factory()->for($other)->create(['name' => 'Tipo', 'value' => 'Exterior']);
+
+        $this->getJson('/api/products/facets?category=camaras')->assertJsonPath('price.max', 100);
+        $this->getJson('/api/products/facets?category=camaras')
+            ->assertJsonPath('specs.0.values.0.value', 'Exterior')
+            ->assertJsonPath('brands.0.count', 2);
+
+        // El stock cambia con cada venta y no invalida la caché; el precio sí.
+        $variant->update(['stock' => 1]);
+        $this->getJson('/api/products/facets?category=camaras')->assertJsonPath('price.max', 100);
+
+        $variant->update(['price' => 150]);
+        $this->getJson('/api/products/facets?category=camaras')->assertJsonPath('price.max', 150);
+
+        ProductVariant::factory()->for(Product::factory()->for($category)->for(Brand::factory()->create(['name' => 'Imou'])))->create();
+        $this->getJson('/api/products/facets?category=camaras')->assertJsonCount(2, 'brands');
+    }
+
+    public function test_listing_sends_only_the_cover_image(): void
+    {
+        $product = Product::factory()->create();
+        ProductVariant::factory()->for($product)->create();
+        $product->images()->createMany([
+            ['path' => 'products/b.jpg', 'position' => 2],
+            ['path' => 'products/a.jpg', 'position' => 1],
+        ]);
+
+        $this->getJson('/api/products')
+            ->assertOk()
+            ->assertJsonPath('data.0.image', fn (string $url) => str_ends_with($url, 'products/a.jpg'))
+            ->assertJsonMissingPath('data.0.images');
     }
 
     public function test_newsletter_subscription_is_idempotent(): void

@@ -26,7 +26,7 @@ class PosController extends Controller
         $words = array_filter(preg_split('/\s+/', trim((string) $request->validated('q'))));
 
         $variants = ProductVariant::query()
-            ->with(['product.images', 'product.brand', 'product.category'])
+            ->with(['product.coverImage', 'product.brand', 'product.category'])
             ->whereHas('product', fn ($p) => $p->where('active', true))
             ->matchingWords($words)
             ->when($request->validated('category_id'), function ($q, $categoryId) {
@@ -50,7 +50,7 @@ class PosController extends Controller
                     'slug' => $v->product->slug,
                     'brand' => $v->product->brand?->name,
                     'category' => $v->product->category?->slug,
-                    'image' => $v->product->images->first()?->url(),
+                    'image' => $v->product->coverImage?->url(),
                 ],
             ]),
             'payment_methods' => collect(config('store.pos_payment_methods'))

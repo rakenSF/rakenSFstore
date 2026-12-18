@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
+import Loader from '../../components/Loader'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import Icon from '../../components/Icon'
 import { Logo } from '../../components/Layout'
@@ -74,7 +75,9 @@ export default function PosLayout() {
       </header>
 
       <main className="pos-body">
-        <Outlet />
+        <Suspense fallback={<Loader />}>
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   )

@@ -22,7 +22,7 @@ class ProductController extends Controller
     public function index(AdminListRequest $request): AnonymousResourceCollection
     {
         $products = Product::query()
-            ->with(['category', 'brand', 'images'])
+            ->with(['category', 'brand', 'coverImage'])
             ->withMin('variants', 'price')
             ->withSum('variants', 'stock')
             ->when($request->validated('q'), function ($q, $term) {

@@ -76,7 +76,7 @@ class CartController extends Controller
     public function preview(CartItemsRequest $request): JsonResponse
     {
         $items = collect($request->validated('items'));
-        $variants = ProductVariant::with(['product.images', 'product.category'])
+        $variants = ProductVariant::with(['product.coverImage', 'product.category'])
             ->whereIn('id', $items->pluck('variant_id'))
             ->get()
             ->keyBy('id');
@@ -106,7 +106,7 @@ class CartController extends Controller
                         'name' => $product->name,
                         'slug' => $product->slug,
                         'active' => $product->active,
-                        'image' => $product->images->first()?->url(),
+                        'image' => $product->coverImage?->url(),
                         'category' => $product->category?->slug,
                     ],
                     'line_total' => round((float) $variant->price * $quantity, 2),
@@ -159,6 +159,6 @@ class CartController extends Controller
 
     private function resource(Cart $cart): CartResource
     {
-        return new CartResource($cart->load(['items' => fn ($q) => $q->with(['variant.product.images', 'variant.product.category'])->oldest()]));
+        return new CartResource($cart->load(['items' => fn ($q) => $q->with(['variant.product.coverImage', 'variant.product.category'])->oldest()]));
     }
 }

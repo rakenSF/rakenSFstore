@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
+import Loader from './Loader'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import api, { errorMessage } from '../api/client'
 import {
@@ -135,7 +136,9 @@ export default function Layout() {
   if (location.pathname.startsWith('/caja')) {
     return (
       <div className="app app-pos">
-        <Outlet />
+        <Suspense fallback={<Loader />}>
+          <Outlet />
+        </Suspense>
       </div>
     )
   }
@@ -250,7 +253,9 @@ export default function Layout() {
       </header>
 
       <main className="container main">
-        <Outlet />
+        <Suspense fallback={<Loader />}>
+          <Outlet />
+        </Suspense>
       </main>
 
       <footer className="footer">

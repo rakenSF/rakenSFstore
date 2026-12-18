@@ -2,6 +2,11 @@
 
 namespace App\Providers;
 
+use App\Models\Brand;
+use App\Models\Category;
+use App\Models\Product;
+use App\Models\ProductSpec;
+use App\Models\ProductVariant;
 use App\Payments\PaymentGatewayManager;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -20,6 +25,8 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         JsonResource::withoutWrapping();
+
+        $this->flushCatalogCacheOnChanges();
 
         // Login: 5 intentos/min por email+IP y 20/min por IP (frena fuerza bruta y relleno de credenciales).
         RateLimiter::for('login', function (Request $request) {
@@ -55,5 +62,26 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('guest', fn (Request $request) => Limit::perMinute(30)->by($request->ip()));
         RateLimiter::for('newsletter', fn (Request $request) => Limit::perMinute(5)->by($request->ip()));
         RateLimiter::for('webhooks', fn (Request $request) => Limit::perMinute(60)->by($request->ip()));
+    }
+
+    /**
+     * Los filtros del catálogo se guardan en caché: se invalidan al cambiar productos,
+     * especificaciones, marcas o categorías, y los precios (no el stock, que cambia con cada venta).
+     */
+    private function flushCatalogCacheOnChanges(): void
+    {
+        $flush = fn () => Product::flushCatalogCache();
+
+        foreach ([Product::class, ProductSpec::class, Brand::class, Category::class] as $model) {
+            $model::saved($flush);
+            $model::deleted($flush);
+        }
+
+        ProductVariant::saved(function (ProductVariant $variant) use ($flush) {
+            if ($variant->wasRecentlyCreated || $variant->wasChanged('price')) {
+                $flush();
+            }
+        });
+        ProductVariant::deleted($flush);
     }
 }

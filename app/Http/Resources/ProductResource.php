@@ -35,7 +35,9 @@ class ProductResource extends JsonResource
                 isset($this->variants_sum_stock) || $variantsLoaded,
                 fn () => (int) ($this->variants_sum_stock ?? $this->variants->sum('stock')),
             ),
-            'image' => $this->whenLoaded('images', fn () => $this->images->first()?->url()),
+            'image' => $this->relationLoaded('coverImage')
+                ? $this->coverImage?->url()
+                : $this->whenLoaded('images', fn () => $this->images->first()?->url()),
             'images' => ProductImageResource::collection($this->whenLoaded('images')),
             'variants' => ProductVariantResource::collection($this->whenLoaded('variants')),
             'specs' => $this->whenLoaded('specs', fn () => $this->specs->map(fn ($spec) => [
