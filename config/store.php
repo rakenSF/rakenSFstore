@@ -15,6 +15,16 @@ return [
         'local_departments' => array_filter(array_map('trim', explode(',', (string) env('SHIPPING_LOCAL_DEPARTMENTS', 'Lima,Callao')))),
     ],
 
+    // Pedidos web sin pagar: se cancelan solos pasado este plazo y su stock vuelve a la venta.
+    // No se tocan los que ya enviaron un código de operación (esperan la verificación del admin).
+    'pending_order_hours' => (int) env('PENDING_ORDER_HOURS', 24),
+
+    // Duración de las sesiones (tokens de acceso), en horas.
+    'session_hours' => [
+        'staff' => (int) env('STAFF_SESSION_HOURS', 12),
+        'customer' => (int) env('CUSTOMER_SESSION_HOURS', 24 * 30),
+    ],
+
     // Datos de la empresa que aparecen en los comprobantes.
     'company' => [
         'ruc' => env('COMPANY_RUC', '20000000001'),

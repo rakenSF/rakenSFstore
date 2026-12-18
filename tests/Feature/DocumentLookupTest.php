@@ -112,4 +112,20 @@ class DocumentLookupTest extends TestCase
         auth()->forgetGuards();
         $this->getJson('/api/lookup/dni/46027897')->assertStatus(503);
     }
+
+    public function test_guests_get_a_much_lower_dni_lookup_limit_than_signed_in_users(): void
+    {
+        Http::fake(['api.decolecta.com/*' => Http::response(['first_name' => 'ANA', 'first_last_name' => 'TORRES', 'second_last_name' => 'RUIZ', 'document_number' => '45678912'])]);
+
+        foreach (range(1, 3) as $i) {
+            $this->getJson("/api/lookup/dni/4567891{$i}")->assertOk();
+        }
+        $this->getJson('/api/lookup/dni/45678919')->assertTooManyRequests();
+
+        $user = User::factory()->create();
+        $token = $user->createSessionToken();
+        foreach (range(1, 5) as $i) {
+            $this->getJson("/api/lookup/dni/1234567{$i}", ['Authorization' => "Bearer {$token}"])->assertOk();
+        }
+    }
 }

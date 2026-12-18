@@ -53,6 +53,28 @@ class AuthTest extends TestCase
         $this->assertSame(0, $user->tokens()->count());
     }
 
+    public function test_sessions_expire_sooner_for_staff_than_for_customers(): void
+    {
+        $admin = User::factory()->admin()->create(['email' => 'jefe@tienda.test', 'password' => 'secreto123']);
+        User::factory()->create(['email' => 'ana@tienda.test', 'password' => 'secreto123']);
+
+        $adminToken = $this->postJson('/api/login', ['email' => 'jefe@tienda.test', 'password' => 'secreto123'])->json('token');
+        $clientToken = $this->postJson('/api/login', ['email' => 'ana@tienda.test', 'password' => 'secreto123'])->json('token');
+
+        $this->travel(13)->hours();
+        $this->getJson('/api/user', ['Authorization' => "Bearer {$adminToken}"])->assertUnauthorized();
+        $this->app['auth']->forgetGuards();
+        $this->getJson('/api/user', ['Authorization' => "Bearer {$clientToken}"])->assertOk();
+
+        $this->travel(30)->days();
+        $this->app['auth']->forgetGuards();
+        $this->getJson('/api/user', ['Authorization' => "Bearer {$clientToken}"])->assertUnauthorized();
+
+        // Al volver a iniciar sesión se borran los tokens vencidos.
+        $this->postJson('/api/login', ['email' => 'jefe@tienda.test', 'password' => 'secreto123'])->assertOk();
+        $this->assertSame(1, $admin->tokens()->count());
+    }
+
     public function test_login_rejects_bad_credentials_and_inactive_users(): void
     {
         User::factory()->create(['email' => 'a@test.com']);

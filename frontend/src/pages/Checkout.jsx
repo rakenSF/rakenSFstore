@@ -14,21 +14,7 @@ import useApi from '../hooks/useApi'
 import useCouponDiscount from '../hooks/useCouponDiscount'
 import { EMPTY_ADDRESS, addressLines, fiscalAddress, saveAddress } from '../utils/address'
 import { formatMoney } from '../utils/format'
-
-const GUEST_ORDERS_KEY = 'tienda_pedidos_invitado'
-
-/** Enlace privado del pedido de un invitado. */
-const guestOrderUrl = (id, token) => `/pedido/${id}?token=${encodeURIComponent(token)}`
-
-/** Guarda en el navegador los pedidos hechos sin cuenta, para poder volver a ellos. */
-function rememberGuestOrder(id, token) {
-  try {
-    const list = JSON.parse(localStorage.getItem(GUEST_ORDERS_KEY) ?? '[]')
-    localStorage.setItem(GUEST_ORDERS_KEY, JSON.stringify([{ id, token, at: Date.now() }, ...list.filter((o) => o.id !== id)].slice(0, 20)))
-  } catch {
-    // Sin almacenamiento: el comprador conserva el enlace que se le muestra.
-  }
-}
+import { guestDocumentUrl, guestHeaders, guestOrderUrl, rememberGuestOrder } from '../utils/guestOrders'
 
 const STEPS = ['Datos de envío', 'Pago', 'Confirmación']
 
@@ -301,7 +287,7 @@ export default function Checkout() {
     setSwitching(true)
     try {
       const { data } = guestToken
-        ? await api.patch(`/guest/orders/${order.id}/payment-method`, { payment_method: key, token: guestToken })
+        ? await api.patch(`/guest/orders/${order.id}/payment-method`, { payment_method: key }, guestHeaders(guestToken))
         : await api.patch(`/orders/${order.id}/payment-method`, { payment_method: key })
       setOrder(data)
       setMethodKey(key)
@@ -400,7 +386,7 @@ export default function Checkout() {
               </Link>
               {order.document && (
                 <Link
-                  to={guestToken ? `/comprobante-pedido/${order.document.id}?token=${encodeURIComponent(guestToken)}` : `/comprobante/${order.document.id}`}
+                  to={guestToken ? guestDocumentUrl(order.document.id, guestToken) : `/comprobante/${order.document.id}`}
                   className="btn btn-ghost"
                 >
                   Ver {order.document.type === 'factura' ? 'factura' : 'boleta'}

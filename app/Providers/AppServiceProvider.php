@@ -36,7 +36,21 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('api', fn (Request $request) => Limit::perMinute(120)->by($request->user()?->id ?: $request->ip()));
 
         // Consultas DNI/RUC: cada una gasta cuota del proveedor y devuelve datos personales.
-        RateLimiter::for('lookup', fn (Request $request) => Limit::perMinute(20)->by($request->user()?->id ?: $request->ip()));
+        // Sin sesión el DNI se limita mucho más que el RUC: devuelve nombres de personas reales.
+        RateLimiter::for('lookup', function (Request $request) {
+            if ($user = $request->user('sanctum')) {
+                return Limit::perMinute(20)->by('user:'.$user->id);
+            }
+
+            if ($request->is('api/lookup/dni/*')) {
+                return [
+                    Limit::perMinute(3)->by('dni-min:'.$request->ip()),
+                    Limit::perDay(10)->by('dni-day:'.$request->ip()),
+                ];
+            }
+
+            return Limit::perMinute(10)->by('ruc:'.$request->ip());
+        });
         // Compras de invitados: crear y pagar pedidos sin cuenta.
         RateLimiter::for('guest', fn (Request $request) => Limit::perMinute(30)->by($request->ip()));
         RateLimiter::for('newsletter', fn (Request $request) => Limit::perMinute(5)->by($request->ip()));

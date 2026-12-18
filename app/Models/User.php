@@ -36,6 +36,19 @@ class User extends Authenticatable
         ];
     }
 
+    /**
+     * Crea un token de acceso que vence: el personal (admin/vendedor) inicia sesión cada día;
+     * los clientes, cada mes. De paso borra los tokens ya vencidos de este usuario.
+     */
+    public function createSessionToken(string $name = 'spa'): string
+    {
+        $this->tokens()->where('expires_at', '<', now())->delete();
+
+        $hours = config($this->isStaff() ? 'store.session_hours.staff' : 'store.session_hours.customer');
+
+        return $this->createToken($name, ['*'], now()->addHours($hours))->plainTextToken;
+    }
+
     public function isAdmin(): bool
     {
         return $this->role === Role::SuperAdmin;

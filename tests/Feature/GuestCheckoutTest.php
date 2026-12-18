@@ -53,18 +53,20 @@ class GuestCheckoutTest extends TestCase
         $this->assertSame(3, $this->variant->fresh()->stock);
         $this->assertDatabaseMissing('orders', ['id' => $orderId, 'guest_token_hash' => $token]);
 
-        $this->getJson("/api/guest/orders/{$orderId}?token={$token}")->assertOk()->assertJsonPath('id', $orderId);
-        $this->getJson("/api/guest/orders/{$orderId}?token=incorrecto")->assertNotFound();
+        $this->getJson("/api/guest/orders/{$orderId}", ['X-Guest-Token' => $token])->assertOk()->assertJsonPath('id', $orderId);
+        $this->getJson("/api/guest/orders/{$orderId}", ['X-Guest-Token' => 'incorrecto'])->assertNotFound();
+        // El código ya no se acepta en la URL (quedaría en los registros del servidor).
+        $this->getJson("/api/guest/orders/{$orderId}?token={$token}")->assertNotFound();
         $this->getJson("/api/guest/orders/{$orderId}")->assertNotFound();
 
-        $documentId = $this->postJson("/api/guest/orders/{$orderId}/pay", ['token' => $token])
+        $documentId = $this->postJson("/api/guest/orders/{$orderId}/pay", [], ['X-Guest-Token' => $token])
             ->assertOk()
             ->assertJsonPath('order.status', 'pagado')
             ->assertJsonPath('order.document.customer_doc_number', '45678912')
             ->json('order.document.id');
 
-        $this->getJson("/api/guest/documents/{$documentId}?token={$token}")->assertOk()->assertJsonPath('document.customer_name', 'Ana Torres');
-        $this->getJson("/api/guest/documents/{$documentId}?token=otro")->assertNotFound();
+        $this->getJson("/api/guest/documents/{$documentId}", ['X-Guest-Token' => $token])->assertOk()->assertJsonPath('document.customer_name', 'Ana Torres');
+        $this->getJson("/api/guest/documents/{$documentId}", ['X-Guest-Token' => 'otro'])->assertNotFound();
     }
 
     public function test_guest_can_switch_payment_method_with_the_access_code(): void
@@ -73,10 +75,29 @@ class GuestCheckoutTest extends TestCase
         $orderId = $response->json('order.id');
         $token = $response->json('token');
 
-        $this->patchJson("/api/guest/orders/{$orderId}/payment-method", ['payment_method' => 'plin', 'token' => 'otro'])->assertNotFound();
-        $this->patchJson("/api/guest/orders/{$orderId}/payment-method", ['payment_method' => 'plin', 'token' => $token])
+        $this->patchJson("/api/guest/orders/{$orderId}/payment-method", ['payment_method' => 'plin'], ['X-Guest-Token' => 'otro'])->assertNotFound();
+        $this->patchJson("/api/guest/orders/{$orderId}/payment-method", ['payment_method' => 'plin'], ['X-Guest-Token' => $token])
             ->assertOk()
             ->assertJsonPath('payment.method', 'plin');
+    }
+
+    public function test_unpaid_orders_expire_and_return_their_stock(): void
+    {
+        $stale = $this->postJson('/api/guest/checkout', $this->payload())->json('order.id');
+        $waiting = $this->postJson('/api/guest/checkout', $this->payload(['payment_method' => 'yape']));
+        $this->postJson("/api/guest/orders/{$waiting->json('order.id')}/pay", ['reference' => 'OP-99'], ['X-Guest-Token' => $waiting->json('token')])->assertOk();
+        $this->assertSame(1, $this->variant->fresh()->stock);
+
+        $this->travel(25)->hours();
+        $fresh = $this->postJson('/api/guest/checkout', $this->payload(['items' => [['variant_id' => $this->variant->id, 'quantity' => 1]]]))->json('order.id');
+
+        $this->artisan('orders:expire-pending')->assertSuccessful();
+
+        $this->assertDatabaseHas('orders', ['id' => $stale, 'status' => 'cancelado']);
+        // Ya envió su código de Yape: espera la verificación del admin.
+        $this->assertDatabaseHas('orders', ['id' => $waiting->json('order.id'), 'status' => 'pendiente']);
+        $this->assertDatabaseHas('orders', ['id' => $fresh, 'status' => 'pendiente']);
+        $this->assertSame(2, $this->variant->fresh()->stock);
     }
 
     public function test_guest_must_fill_contact_address_and_invoice_data(): void

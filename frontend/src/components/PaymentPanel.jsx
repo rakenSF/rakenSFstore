@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import api, { errorMessage } from '../api/client'
 import { formatMoney } from '../utils/format'
+import { guestHeaders } from '../utils/guestOrders'
 import Alert from './Alert'
 import Icon from './Icon'
 
@@ -43,7 +44,7 @@ export default function PaymentPanel({ order, method, onDone, guestToken }) {
     try {
       // Los invitados pagan con el código de acceso de su pedido.
       const { data } = guestToken
-        ? await api.post(`/guest/orders/${order.id}/pay`, { ...extra, token: guestToken })
+        ? await api.post(`/guest/orders/${order.id}/pay`, extra, guestHeaders(guestToken))
         : await api.post(`/orders/${order.id}/pay`, extra)
       if (data.payment.status === 'rechazado') {
         setMsg({ type: 'error', text: 'El pago fue rechazado. Revisa los datos o intenta con otro medio.' })

@@ -1,4 +1,5 @@
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
 import Alert from '../components/Alert'
 import Icon from '../components/Icon'
 import Loader from '../components/Loader'
@@ -7,13 +8,13 @@ import StatusBadge from '../components/StatusBadge'
 import useApi from '../hooks/useApi'
 import { addressLines } from '../utils/address'
 import { formatDate, formatMoney } from '../utils/format'
+import { guestDocumentUrl, readGuestToken } from '../utils/guestOrders'
 
 /** Pedido hecho sin cuenta: se abre con el enlace que recibió el comprador (incluye su código de acceso). */
 export default function GuestOrder() {
   const { id } = useParams()
-  const [searchParams] = useSearchParams()
-  const token = searchParams.get('token') ?? ''
-  const { data: order, setData, loading, error } = useApi(token ? `/guest/orders/${id}` : null, { token })
+  const [token] = useState(readGuestToken)
+  const { data: order, setData, loading, error } = useApi(token ? `/guest/orders/${id}` : null, undefined, { 'X-Guest-Token': token })
   const options = useApi('/checkout/options')
 
   if (!token) return <Alert>Este enlace no es válido. Usa el enlace completo que recibiste al comprar.</Alert>
@@ -98,7 +99,7 @@ export default function GuestOrder() {
           )}
           {order.document && (
             <p className="small">
-              <Link to={`/comprobante-pedido/${order.document.id}?token=${encodeURIComponent(token)}`}>
+              <Link to={guestDocumentUrl(order.document.id, token)}>
                 <Icon name="receipt" size={14} /> Ver {order.document.type === 'factura' ? 'factura' : 'boleta'} {order.document.code}
               </Link>
             </p>

@@ -1,16 +1,18 @@
+import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import Alert from '../components/Alert'
 import Loader from '../components/Loader'
 import useApi from '../hooks/useApi'
 import { formatDate, formatMoney } from '../utils/format'
+import { readGuestToken } from '../utils/guestOrders'
 
 /** Comprobante de venta (boleta/factura) listo para imprimir. */
 export default function DocumentView() {
   const { id } = useParams()
   const navigate = useNavigate()
   // Comprobante de una compra como invitado: se abre con el código de acceso del pedido.
-  const token = new URLSearchParams(window.location.search).get('token')
-  const { data, loading, error } = useApi(token ? `/guest/documents/${id}` : `/documents/${id}`, token ? { token } : undefined)
+  const [token] = useState(readGuestToken)
+  const { data, loading, error } = useApi(token ? `/guest/documents/${id}` : `/documents/${id}`, undefined, token ? { 'X-Guest-Token': token } : undefined)
 
   if (loading) return <Loader />
   if (error) return <Alert>{error}</Alert>

@@ -18,7 +18,8 @@ use Illuminate\Http\Request;
 
 /**
  * Pedidos de invitados (sin cuenta). El acceso a cada pedido se prueba con el código secreto
- * que se entregó al crearlo (?token=...). Si no coincide, se responde 404 sin dar pistas.
+ * que se entregó al crearlo, enviado en el encabezado X-Guest-Token (nunca en la URL, para que
+ * no quede en registros del servidor ni en el historial). Si no coincide, se responde 404.
  */
 class GuestOrderController extends Controller
 {
@@ -81,7 +82,7 @@ class GuestOrderController extends Controller
     private function findWithToken(Request $request, int $id): Order
     {
         $order = Order::whereKey($id)->whereNull('user_id')->whereNotNull('guest_token_hash')->first();
-        $token = (string) $request->input('token', '');
+        $token = (string) $request->header('X-Guest-Token', '');
 
         abort_unless($order && $token !== '' && hash_equals($order->guest_token_hash, hash('sha256', $token)), 404);
 

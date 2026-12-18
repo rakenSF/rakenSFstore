@@ -21,7 +21,7 @@ class AuthController extends Controller
 
         return response()->json([
             'user' => new UserResource($user),
-            'token' => $user->createToken('spa')->plainTextToken,
+            'token' => $user->createSessionToken(),
         ], 201);
     }
 
@@ -38,7 +38,7 @@ class AuthController extends Controller
             return response()->json(['message' => 'Tu cuenta está desactivada.'], 403);
         }
 
-        $token = $user->createToken($request->validated('device_name') ?: 'spa')->plainTextToken;
+        $token = $user->createSessionToken($request->validated('device_name') ?: 'spa');
 
         return response()->json([
             'user' => new UserResource($user),
