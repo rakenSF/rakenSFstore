@@ -2,14 +2,17 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\StockMovementType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\AdminListRequest;
 use App\Http\Requests\Admin\VariantRequest;
 use App\Http\Resources\ProductVariantResource;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Services\StockService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\DB;
 
 class ProductVariantController extends Controller
 {
@@ -18,11 +21,7 @@ class ProductVariantController extends Controller
     {
         $variants = ProductVariant::query()
             ->with('product')
-            ->when($request->validated('q'), function ($q, $term) {
-                $like = '%'.addcslashes($term, '%_\\').'%';
-                $q->where(fn ($w) => $w->where('sku', 'like', $like)
-                    ->orWhereHas('product', fn ($p) => $p->where('name', 'like', $like)));
-            })
+            ->matchingWords(array_filter(preg_split('/\s+/', trim((string) $request->validated('q')))))
             ->when($request->validated('low_stock') !== null, fn ($q) => $q->where('stock', '<=', (int) $request->validated('low_stock')))
             ->orderBy('stock')
             ->orderBy('id')
@@ -31,16 +30,45 @@ class ProductVariantController extends Controller
         return ProductVariantResource::collection($variants);
     }
 
-    public function store(VariantRequest $request, Product $product): JsonResponse
+    public function store(VariantRequest $request, Product $product, StockService $stock): JsonResponse
     {
-        $variant = $product->variants()->create($request->validated());
+        $data = $request->validated();
+
+        $variant = DB::transaction(function () use ($product, $data, $stock) {
+            $variant = $product->variants()->create([...collect($data)->except(['stock', 'cost'])->all(), 'stock' => 0]);
+            $variant->cost = $data['cost'] ?? null;
+            $variant->save();
+
+            if (($data['stock'] ?? 0) > 0) {
+                $stock->move($variant, (int) $data['stock'], StockMovementType::Ajuste, null, null, 'Stock inicial');
+            }
+
+            return $variant;
+        });
 
         return (new ProductVariantResource($variant))->response()->setStatusCode(201);
     }
 
-    public function update(VariantRequest $request, ProductVariant $variant): ProductVariantResource
+    /** Editar precio, costo o datos. Si cambia el stock, la diferencia queda en el kardex como ajuste. */
+    public function update(VariantRequest $request, ProductVariant $variant, StockService $stock): ProductVariantResource
     {
-        $variant->update($request->validated());
+        $data = $request->validated();
+
+        DB::transaction(function () use ($variant, $data, $stock) {
+            $variant = ProductVariant::whereKey($variant->id)->lockForUpdate()->firstOrFail();
+            $variant->fill(collect($data)->except(['stock', 'cost'])->all());
+
+            if (array_key_exists('cost', $data)) {
+                $variant->cost = $data['cost'];
+            }
+            $variant->save();
+
+            if (isset($data['stock']) && (int) $data['stock'] !== $variant->stock) {
+                $stock->move($variant, (int) $data['stock'] - $variant->stock, StockMovementType::Ajuste, null, null, 'Ajuste de inventario');
+            }
+        });
+
+        $variant->refresh();
 
         return new ProductVariantResource($variant->load('product'));
     }

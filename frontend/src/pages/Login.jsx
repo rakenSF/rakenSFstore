@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { errorMessage } from '../api/client'
 import Alert from '../components/Alert'
+import AuthShell from '../components/AuthShell'
+import TextField from '../components/TextField'
 import { useAuth } from '../context/AuthContext'
 
 export default function Login() {
@@ -21,7 +23,7 @@ export default function Login() {
     try {
       const u = await login(form.email, form.password)
       const from = location.state?.from?.pathname
-      navigate(from ?? (u.is_admin ? '/admin' : '/'), { replace: true })
+      navigate(from ?? (u.is_admin ? '/admin' : u.is_staff ? '/caja' : '/'), { replace: true })
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -30,31 +32,36 @@ export default function Login() {
   }
 
   return (
-    <div className="auth-page">
-      <form className="form card" onSubmit={submit}>
-        <h1>Ingresar</h1>
+    <AuthShell title="Bienvenido de nuevo" subtitle="Ingresa a tu cuenta para comprar, ver tus pedidos o abrir la caja.">
+      <form className="auth-form" onSubmit={submit}>
         <Alert>{error}</Alert>
-        <label className="field">
-          <span>Correo</span>
-          <input type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
-        </label>
-        <label className="field">
-          <span>Contraseña</span>
-          <input
-            type="password"
-            autoComplete="current-password"
-            value={form.password}
-            onChange={(e) => setForm({ ...form, password: e.target.value })}
-            required
-          />
-        </label>
+        <TextField
+          label="Correo electrónico"
+          icon="mail"
+          type="email"
+          autoComplete="email"
+          placeholder="tucorreo@ejemplo.com"
+          value={form.email}
+          onChange={(e) => setForm({ ...form, email: e.target.value })}
+          required
+        />
+        <TextField
+          label="Contraseña"
+          icon="lock"
+          type="password"
+          autoComplete="current-password"
+          placeholder="Tu contraseña"
+          value={form.password}
+          onChange={(e) => setForm({ ...form, password: e.target.value })}
+          required
+        />
         <button className="btn btn-lg btn-block" disabled={loading}>
           {loading ? 'Ingresando…' : 'Ingresar'}
         </button>
-        <p className="small">
-          ¿No tienes cuenta? <Link to="/registro">Crea una</Link>
+        <p className="auth-switch">
+          ¿No tienes cuenta? <Link to="/registro">Crea una gratis</Link>
         </p>
       </form>
-    </div>
+    </AuthShell>
   )
 }

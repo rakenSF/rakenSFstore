@@ -22,6 +22,7 @@ class CategoryRequest extends FormRequest
 
         return [
             'name' => [$category ? 'sometimes' : 'required', 'string', 'max:120'],
+            'description' => ['nullable', 'string', 'max:255'],
             'slug' => ['nullable', 'string', 'max:190', 'alpha_dash', Rule::unique('categories', 'slug')->ignore($category?->id)],
             'parent_id' => [
                 'nullable', 'integer', 'exists:categories,id',

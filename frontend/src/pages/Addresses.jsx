@@ -4,6 +4,7 @@ import AddressForm from '../components/AddressForm'
 import Alert from '../components/Alert'
 import Loader from '../components/Loader'
 import useApi from '../hooks/useApi'
+import { addressLines } from '../utils/address'
 
 export default function Addresses() {
   const { data, loading, error, reload } = useApi('/addresses')
@@ -50,12 +51,10 @@ export default function Addresses() {
       <div className="address-grid">
         {data?.map((a) => (
           <div key={a.id} className="card">
-            <p>
-              {a.street}
-              <br />
-              {a.city}, {a.department}
-              <br />
-              <span className="muted small">Tel. {a.phone}</span>
+            <p className="address-block">
+              {addressLines(a).map((line) => (
+                <span key={line}>{line}</span>
+              ))}
             </p>
             <div className="row">
               <button className="btn btn-ghost btn-sm" onClick={() => setEditing(a)}>

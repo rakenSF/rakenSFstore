@@ -16,6 +16,20 @@ class CheckoutOptionsController extends Controller
         return response()->json(['methods' => $gateways->available()]);
     }
 
+    /** Todo lo que necesita la pantalla de pago: medios de pago, tarifas de envío y departamentos. */
+    public function options(PaymentGatewayManager $gateways): JsonResponse
+    {
+        return response()->json([
+            'payment_methods' => $gateways->describe(),
+            'shipping' => [
+                'local_cost' => (float) config('store.shipping.local_cost'),
+                'province_cost' => (float) config('store.shipping.province_cost'),
+                'local_departments' => array_values(config('store.shipping.local_departments')),
+            ],
+            'departments' => config('store.departments'),
+        ]);
+    }
+
     /** Previsualiza un cupón sobre un subtotal (el cálculo definitivo se hace al crear el pedido). */
     public function checkCoupon(CheckCouponRequest $request): JsonResponse
     {

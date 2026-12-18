@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { errorMessage, fieldErrors } from '../api/client'
 import Alert from '../components/Alert'
+import AuthShell from '../components/AuthShell'
+import TextField from '../components/TextField'
 import { useAuth } from '../context/AuthContext'
 
 export default function Register() {
@@ -33,30 +35,33 @@ export default function Register() {
   }
 
   const field = (key, label, props = {}) => (
-    <label className="field">
-      <span>{label}</span>
-      <input value={form[key]} onChange={set(key)} {...props} />
-      {errors[key] && <small className="text-danger">{errors[key]}</small>}
-    </label>
+    <TextField label={label} value={form[key]} onChange={set(key)} error={errors[key]} {...props} />
   )
 
   return (
-    <div className="auth-page">
-      <form className="form card" onSubmit={submit}>
-        <h1>Crear cuenta</h1>
+    <AuthShell title="Crea tu cuenta" subtitle="Compra más rápido, sigue tus pedidos y guarda tus direcciones.">
+      <form className="auth-form" onSubmit={submit}>
         <Alert>{error}</Alert>
-        {field('name', 'Nombre completo', { required: true, autoComplete: 'name' })}
-        {field('email', 'Correo', { type: 'email', required: true, autoComplete: 'email' })}
-        {field('phone', 'Teléfono (opcional)', { inputMode: 'tel', autoComplete: 'tel' })}
-        {field('password', 'Contraseña (mín. 8, con letras y números)', { type: 'password', required: true, autoComplete: 'new-password' })}
-        {field('password_confirmation', 'Repite la contraseña', { type: 'password', required: true, autoComplete: 'new-password' })}
+        {field('name', 'Nombre completo', { icon: 'user', required: true, autoComplete: 'name', placeholder: 'Juan Pérez' })}
+        <div className="field-row">
+          {field('email', 'Correo electrónico', { icon: 'mail', type: 'email', required: true, autoComplete: 'email', placeholder: 'tucorreo@ejemplo.com' })}
+          {field('phone', 'Celular', { icon: 'phone', inputMode: 'tel', autoComplete: 'tel', placeholder: 'Opcional' })}
+        </div>
+        {field('password', 'Contraseña', {
+          icon: 'lock',
+          type: 'password',
+          required: true,
+          autoComplete: 'new-password',
+          hint: 'Mínimo 8 caracteres, con letras y números.',
+        })}
+        {field('password_confirmation', 'Repite la contraseña', { icon: 'lock', type: 'password', required: true, autoComplete: 'new-password' })}
         <button className="btn btn-lg btn-block" disabled={loading}>
-          {loading ? 'Creando…' : 'Crear cuenta'}
+          {loading ? 'Creando cuenta…' : 'Crear cuenta'}
         </button>
-        <p className="small">
+        <p className="auth-switch">
           ¿Ya tienes cuenta? <Link to="/login">Ingresa</Link>
         </p>
       </form>
-    </div>
+    </AuthShell>
   )
 }

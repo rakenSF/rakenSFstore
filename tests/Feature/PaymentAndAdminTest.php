@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Address;
+use App\Models\Category;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -34,7 +35,7 @@ class PaymentAndAdminTest extends TestCase
 
     private function placeOrder(int $qty = 2): Order
     {
-        $address = Address::factory()->for($this->client)->create();
+        $address = Address::factory()->for($this->client)->create(['department' => 'Lima']);
         $this->actingAs($this->client)->postJson('/api/cart/items', ['variant_id' => $this->variant->id, 'quantity' => $qty]);
         $id = $this->postJson('/api/orders', ['address_id' => $address->id, 'payment_method' => 'simulado'])->json('id');
 
@@ -113,7 +114,7 @@ class PaymentAndAdminTest extends TestCase
     public function test_admin_product_crud_with_variants_and_images(): void
     {
         Storage::fake('public');
-        $category = \App\Models\Category::factory()->create();
+        $category = Category::factory()->create();
         $this->actingAs($this->admin);
 
         $id = $this->postJson('/api/admin/products', [
@@ -137,6 +138,24 @@ class PaymentAndAdminTest extends TestCase
         $this->deleteJson("/api/admin/products/{$id}")->assertNoContent();
     }
 
+    public function test_admin_chooses_the_cover_image_by_reordering(): void
+    {
+        $product = $this->variant->product;
+        $first = $product->images()->create(['path' => 'https://example.com/1.jpg', 'position' => 0]);
+        $second = $product->images()->create(['path' => 'https://example.com/2.jpg', 'position' => 1]);
+        $other = Product::factory()->create()->images()->create(['path' => 'https://example.com/x.jpg', 'position' => 0]);
+
+        $this->actingAs($this->admin)
+            ->patchJson("/api/admin/products/{$product->id}/images/order", ['ids' => [$second->id, $first->id]])
+            ->assertOk()
+            ->assertJsonPath('0.id', $second->id);
+
+        $this->getJson("/api/products/{$product->slug}")->assertJsonPath('images.0.id', $second->id);
+
+        $this->patchJson("/api/admin/products/{$product->id}/images/order", ['ids' => [$second->id, $other->id]])
+            ->assertJsonValidationErrors('ids');
+    }
+
     public function test_product_with_sales_cannot_be_deleted(): void
     {
         $this->placeOrder();
@@ -153,7 +172,10 @@ class PaymentAndAdminTest extends TestCase
 
         $this->actingAs($this->admin)->getJson('/api/admin/reports')
             ->assertOk()
-            ->assertJsonPath('revenue', 100)
+            // 2 × S/ 50 + S/ 10 de envío en Lima.
+            ->assertJsonPath('revenue', 110)
+            ->assertJsonPath('sales_by_day.0.web', 110)
+            ->assertJsonPath('sales_by_day.0.tienda', 0)
             ->assertJsonPath('paid_orders', 1)
             ->assertJsonPath('orders_by_status.pagado', 1)
             ->assertJsonPath('top_products.0.units', 2);

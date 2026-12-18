@@ -41,6 +41,17 @@ class User extends Authenticatable
         return $this->role === Role::SuperAdmin;
     }
 
+    public function isSeller(): bool
+    {
+        return $this->role === Role::Vendedor;
+    }
+
+    /** Personal de la tienda: administradores y vendedores. */
+    public function isStaff(): bool
+    {
+        return $this->isAdmin() || $this->isSeller();
+    }
+
     public function addresses(): HasMany
     {
         return $this->hasMany(Address::class);

@@ -29,6 +29,10 @@
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
+        <env name="PAYMENT_METHODS" value="simulado,yape,plin,transferencia"/>
+        <env name="SHIPPING_LOCAL_COST" value="10"/>
+        <env name="SHIPPING_PROVINCE_COST" value="20"/>
+        <env name="SHIPPING_LOCAL_DEPARTMENTS" value="Lima,Callao"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>

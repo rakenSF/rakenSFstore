@@ -29,10 +29,18 @@ return [
     ],
 
     'payments' => [
-        // Métodos habilitados, separados por coma. Hoy solo existe "simulado".
+        // Métodos habilitados, separados por coma: simulado (tarjeta de prueba), yape, plin, transferencia.
         'methods' => array_filter(array_map('trim', explode(',', (string) env('PAYMENT_METHODS', 'simulado')))),
         // Secreto para verificar la firma HMAC de los webhooks.
         'webhook_secret' => env('PAYMENT_WEBHOOK_SECRET'),
+    ],
+
+    // Consulta de DNI (RENIEC) y RUC (SUNAT) para autocompletar formularios.
+    'peru_lookup' => [
+        'provider' => env('PERU_LOOKUP_PROVIDER', 'decolecta'), // decolecta | apiperu
+        'token' => env('PERU_LOOKUP_TOKEN'),
+        'timeout' => (int) env('PERU_LOOKUP_TIMEOUT', 8),
+        'cache_days' => (int) env('PERU_LOOKUP_CACHE_DAYS', 30),
     ],
 
     'slack' => [

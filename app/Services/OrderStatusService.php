@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\ShipmentStatus;
+use App\Enums\StockMovementType;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\ProductVariant;
@@ -19,7 +20,11 @@ use InvalidArgumentException;
  */
 class OrderStatusService
 {
-    public function __construct(private PaymentGatewayManager $gateways) {}
+    public function __construct(
+        private PaymentGatewayManager $gateways,
+        private StockService $stock,
+        private SaleDocumentService $documents,
+    ) {}
 
     public function transition(Order $order, OrderStatus $to): Order
     {
@@ -28,7 +33,7 @@ class OrderStatusService
             $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
             $from = $order->status;
 
-            if (! $from->canTransitionTo($to)) {
+            if (! $order->canTransitionTo($to)) {
                 throw ValidationException::withMessages([
                     'status' => "No se puede cambiar un pedido de «{$from->value}» a «{$to->value}».",
                 ]);
@@ -48,15 +53,29 @@ class OrderStatusService
             $order->status = $to;
             $order->save();
 
+            // Al confirmarse el pago se emite el comprobante; al cancelar o reembolsar se anula.
+            match ($to) {
+                OrderStatus::Pagado => $this->documents->issueFor($order),
+                OrderStatus::Cancelado, OrderStatus::Reembolsado => $this->documents->voidFor($order),
+                default => null,
+            };
+
             return $order;
         });
     }
 
     private function cancel(Order $order, ?Payment $payment): void
     {
-        // El stock se descontó al crear el pedido: se devuelve al cancelarlo.
+        // El stock se descontó al crear el pedido: se devuelve al cancelarlo (queda en el kardex).
+        $variants = ProductVariant::whereIn('id', $order->items->pluck('variant_id'))
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+
         foreach ($order->items as $item) {
-            ProductVariant::whereKey($item->variant_id)->increment('stock', $item->quantity);
+            $this->stock->move($variants->get($item->variant_id), $item->quantity, StockMovementType::Devolucion, $order,
+                $item->unit_cost !== null ? (float) $item->unit_cost : null, "Cancelación pedido #{$order->id}");
         }
 
         $this->refund($payment);

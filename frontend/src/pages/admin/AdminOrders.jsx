@@ -66,8 +66,18 @@ export default function AdminOrders() {
                 <tr key={o.id}>
                   <td>{o.id}</td>
                   <td>
-                    {o.user?.name}
-                    <div className="muted small">{o.user?.email}</div>
+                    {o.channel === 'tienda' ? (
+                      <>
+                        <span className="badge badge-en_transito">Tienda</span>
+                        <div className="muted small">Vendedor: {o.seller?.name}</div>
+                      </>
+                    ) : (
+                      <>
+                        {o.user?.name ?? o.customer?.name}
+                        {!o.user && <span className="badge badge-pendiente guest-badge">Invitado</span>}
+                        <div className="muted small">{o.user?.email ?? o.customer?.email}</div>
+                      </>
+                    )}
                   </td>
                   <td>{formatDate(o.created_at)}</td>
                   <td>{formatMoney(o.total)}</td>

@@ -45,6 +45,42 @@ class PaymentService
         });
     }
 
+    /**
+     * Cambia el medio de pago de un pedido pendiente (por ejemplo, de tarjeta a Yape).
+     * Un pago pendiente se actualiza; uno rechazado se conserva en el historial y se abre uno nuevo.
+     */
+    public function changeMethod(Order $order, string $method): Payment
+    {
+        return DB::transaction(function () use ($order, $method) {
+            $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if ($order->status !== OrderStatus::Pendiente) {
+                throw ValidationException::withMessages(['payment_method' => 'Este pedido ya no está pendiente de pago.']);
+            }
+
+            /** @var Payment $payment */
+            $payment = $order->payments()->latest('id')->lockForUpdate()->firstOrFail();
+
+            if ($payment->status === PaymentStatus::Rechazado) {
+                return $order->payments()->create([
+                    'method' => $method,
+                    'status' => PaymentStatus::Pendiente,
+                    'amount' => $payment->amount,
+                ]);
+            }
+
+            if ($payment->status !== PaymentStatus::Pendiente) {
+                throw ValidationException::withMessages(['payment_method' => 'El pago de este pedido ya fue procesado.']);
+            }
+
+            if ($payment->method !== $method) {
+                $payment->forceFill(['method' => $method, 'reference' => null, 'transaction_id' => null])->save();
+            }
+
+            return $payment;
+        });
+    }
+
     /** Procesa una notificación de la pasarela. Devuelve false si no se encontró el pago. */
     public function handleWebhook(string $method, GatewayResult $result): bool
     {
@@ -67,6 +103,11 @@ class PaymentService
     /** Aplica el resultado de la pasarela. Idempotente: repetir el mismo evento no hace nada. */
     private function apply(Payment $payment, GatewayResult $result): void
     {
+        if ($result->reference !== null && $payment->reference !== $result->reference) {
+            $payment->reference = $result->reference;
+            $payment->save();
+        }
+
         if ($payment->status === $result->status) {
             return;
         }

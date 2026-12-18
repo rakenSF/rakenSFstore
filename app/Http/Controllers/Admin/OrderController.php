@@ -17,7 +17,8 @@ class OrderController extends Controller
     public function index(AdminListRequest $request): AnonymousResourceCollection
     {
         $orders = Order::query()
-            ->with(['user', 'latestPayment', 'shipment'])
+            ->with(['user', 'seller', 'latestPayment', 'shipment'])
+            ->when($request->validated('channel'), fn ($q, $channel) => $q->where('channel', $channel))
             ->withCount('items')
             ->when($request->validated('status'), fn ($q, $status) => $q->where('status', $status))
             ->when($request->validated('q'), function ($q, $term) {
@@ -36,7 +37,7 @@ class OrderController extends Controller
 
     public function show(Order $order): OrderResource
     {
-        return new OrderResource($order->load(['user', 'items.variant', 'coupon', 'latestPayment', 'shipment']));
+        return new OrderResource($order->load(['user', 'seller', 'document', 'items.variant', 'coupon', 'latestPayment', 'shipment']));
     }
 
     public function updateStatus(UpdateOrderStatusRequest $request, Order $order, OrderStatusService $statuses): OrderResource

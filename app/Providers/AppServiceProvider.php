@@ -7,8 +7,8 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Support\Str;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Str;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -35,6 +35,11 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('api', fn (Request $request) => Limit::perMinute(120)->by($request->user()?->id ?: $request->ip()));
 
+        // Consultas DNI/RUC: cada una gasta cuota del proveedor y devuelve datos personales.
+        RateLimiter::for('lookup', fn (Request $request) => Limit::perMinute(20)->by($request->user()?->id ?: $request->ip()));
+        // Compras de invitados: crear y pagar pedidos sin cuenta.
+        RateLimiter::for('guest', fn (Request $request) => Limit::perMinute(30)->by($request->ip()));
+        RateLimiter::for('newsletter', fn (Request $request) => Limit::perMinute(5)->by($request->ip()));
         RateLimiter::for('webhooks', fn (Request $request) => Limit::perMinute(60)->by($request->ip()));
     }
 }

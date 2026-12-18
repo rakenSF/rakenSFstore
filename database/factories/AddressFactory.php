@@ -15,8 +15,11 @@ class AddressFactory extends Factory
     {
         return [
             'user_id' => User::factory(),
+            'recipient' => fake()->name(),
+            'document_number' => fake()->numerify('########'),
             'street' => fake()->streetAddress(),
-            'city' => fake()->randomElement(['Miraflores', 'San Isidro', 'Surco', 'Cercado', 'Yanahuara', 'Trujillo']),
+            'district' => fake()->randomElement(['Miraflores', 'San Isidro', 'Surco', 'Cercado', 'Yanahuara', 'Trujillo']),
+            'province' => fake()->randomElement(['Lima', 'Arequipa', 'Trujillo', 'Cusco', 'Piura']),
             'department' => fake()->randomElement(['Lima', 'Arequipa', 'La Libertad', 'Cusco', 'Piura']),
             'phone' => fake()->numerify('9########'),
         ];

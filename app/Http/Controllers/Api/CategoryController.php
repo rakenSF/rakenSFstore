@@ -24,6 +24,10 @@ class CategoryController extends Controller
 
     public function brands(): AnonymousResourceCollection
     {
-        return BrandResource::collection(Brand::orderBy('name')->get());
+        $brands = Brand::withCount(['products' => fn ($q) => $q->where('active', true)])
+            ->orderBy('name')
+            ->get();
+
+        return BrandResource::collection($brands);
     }
 }

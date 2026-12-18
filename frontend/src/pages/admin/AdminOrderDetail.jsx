@@ -5,6 +5,7 @@ import Alert from '../../components/Alert'
 import Loader from '../../components/Loader'
 import StatusBadge from '../../components/StatusBadge'
 import useApi from '../../hooks/useApi'
+import { addressLines } from '../../utils/address'
 import { formatDate, formatMoney, ORDER_STATUS_LABELS, SHIPMENT_STATUS_LABELS } from '../../utils/format'
 
 export default function AdminOrderDetail() {
@@ -59,9 +60,46 @@ export default function AdminOrderDetail() {
         <StatusBadge status={order.status} />
       </div>
       <p className="muted small">
-        {formatDate(order.created_at)} · {order.user?.name} ({order.user?.email})
+        {formatDate(order.created_at)} ·{' '}
+        {order.channel === 'tienda'
+          ? `Venta en tienda · Vendedor: ${order.seller?.name ?? '—'}`
+          : order.user
+            ? `${order.user.name} (${order.user.email})`
+            : `Invitado: ${order.customer?.name} · ${order.customer?.email} · ${order.customer?.phone}`}
+        {order.document && (
+          <>
+            {' · '}
+            <Link to={`/comprobante/${order.document.id}`}>
+              {order.document.type === 'factura' ? 'Factura' : 'Boleta'} {order.document.code}
+            </Link>
+          </>
+        )}
       </p>
       <Alert type={msg.type}>{msg.text}</Alert>
+
+      {order.status === 'pendiente' && order.payment?.type === 'manual' && (
+        <div className="card verify-card">
+          <h3>Verificar pago con {order.payment.method_label}</h3>
+          {order.payment.reference ? (
+            <>
+              <p>
+                El cliente informó el código de operación <strong>{order.payment.reference}</strong> por{' '}
+                <strong>{formatMoney(order.total)}</strong>. Revisa tu app o cuenta bancaria y confírmalo.
+              </p>
+              <div className="row">
+                <button className="btn btn-sm" disabled={busy} onClick={() => changeStatus('pagado')}>
+                  Confirmar pago
+                </button>
+                <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => changeStatus('cancelado')}>
+                  Rechazar y cancelar pedido
+                </button>
+              </div>
+            </>
+          ) : (
+            <p className="muted">El cliente aún no envía su código de operación.</p>
+          )}
+        </div>
+      )}
 
       <div className="card">
         <h3>Cambiar estado</h3>
@@ -104,24 +142,30 @@ export default function AdminOrderDetail() {
               <span>−{formatMoney(order.discount)}</span>
             </div>
           )}
+          <div className="summary-row">
+            <span>Envío</span>
+            <span>{formatMoney(order.shipping_cost)}</span>
+          </div>
           <div className="summary-row total">
             <span>Total</span>
             <strong>{formatMoney(order.total)}</strong>
           </div>
           {order.payment && (
             <p className="small">
-              Pago: {order.payment.method} · <StatusBadge kind="payment" status={order.payment.status} />
+              Pago: {order.payment.method_label ?? order.payment.method} · <StatusBadge kind="payment" status={order.payment.status} />
               {order.payment.transaction_id && <span className="muted"> · {order.payment.transaction_id}</span>}
+              {order.payment.reference && <span className="muted"> · Operación {order.payment.reference}</span>}
             </p>
           )}
         </div>
 
+        {order.channel !== 'tienda' && (
         <div className="card">
           <h3>Envío</h3>
-          <p>
-            {order.shipping_address.street}, {order.shipping_address.city}, {order.shipping_address.department}
-            <br />
-            <span className="muted small">Tel. {order.shipping_address.phone}</span>
+          <p className="address-block">
+            {addressLines(order.shipping_address).map((line) => (
+              <span key={line}>{line}</span>
+            ))}
           </p>
           <form className="form" onSubmit={saveShipment}>
             <label className="field">
@@ -147,6 +191,7 @@ export default function AdminOrderDetail() {
             </button>
           </form>
         </div>
+        )}
       </div>
     </>
   )

@@ -4,7 +4,7 @@ import Alert from '../../components/Alert'
 import Loader from '../../components/Loader'
 import useApi from '../../hooks/useApi'
 
-const EMPTY = { name: '', slug: '', parent_id: '' }
+const EMPTY = { name: '', slug: '', description: '', parent_id: '' }
 
 export default function AdminCategories() {
   const { data, loading, error, reload } = useApi('/admin/categories')
@@ -14,7 +14,7 @@ export default function AdminCategories() {
 
   const edit = (c) => {
     setEditingId(c.id)
-    setForm({ name: c.name, slug: c.slug, parent_id: c.parent_id ?? '' })
+    setForm({ name: c.name, slug: c.slug, description: c.description ?? '', parent_id: c.parent_id ?? '' })
     setMsg({})
   }
 
@@ -25,7 +25,7 @@ export default function AdminCategories() {
 
   const save = async (e) => {
     e.preventDefault()
-    const payload = { name: form.name, slug: form.slug || null, parent_id: form.parent_id || null }
+    const payload = { name: form.name, slug: form.slug || null, description: form.description || null, parent_id: form.parent_id || null }
     try {
       if (editingId) await api.put(`/admin/categories/${editingId}`, payload)
       else await api.post('/admin/categories', payload)
@@ -54,6 +54,12 @@ export default function AdminCategories() {
       <form className="toolbar card" onSubmit={save}>
         <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Nombre" required />
         <input value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} placeholder="Slug (opcional)" />
+        <input
+          value={form.description}
+          onChange={(e) => setForm({ ...form, description: e.target.value })}
+          placeholder="Frase del banner (opcional)"
+          maxLength={255}
+        />
         <select value={form.parent_id} onChange={(e) => setForm({ ...form, parent_id: e.target.value })}>
           <option value="">Sin categoría padre</option>
           {data

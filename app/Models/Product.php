@@ -8,15 +8,19 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 
-#[Fillable(['category_id', 'brand_id', 'name', 'slug', 'description', 'active'])]
+#[Fillable(['category_id', 'brand_id', 'name', 'slug', 'description', 'highlights', 'active'])]
 class Product extends Model
 {
     use HasFactory;
 
     protected function casts(): array
     {
-        return ['active' => 'boolean'];
+        return [
+            'active' => 'boolean',
+            'highlights' => 'array',
+        ];
     }
 
     public function category(): BelongsTo
@@ -37,6 +41,17 @@ class Product extends Model
     public function images(): HasMany
     {
         return $this->hasMany(ProductImage::class)->orderBy('position');
+    }
+
+    public function specs(): HasMany
+    {
+        return $this->hasMany(ProductSpec::class)->orderBy('position')->orderBy('id');
+    }
+
+    /** Líneas de pedido de todas sus variantes (para ordenar por más vendidos). */
+    public function orderItems(): HasManyThrough
+    {
+        return $this->hasManyThrough(OrderItem::class, ProductVariant::class, 'product_id', 'variant_id');
     }
 
     public function reviews(): HasMany

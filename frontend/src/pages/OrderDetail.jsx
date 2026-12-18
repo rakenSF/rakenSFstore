@@ -3,8 +3,10 @@ import { Link, useLocation, useParams } from 'react-router-dom'
 import api, { errorMessage } from '../api/client'
 import Alert from '../components/Alert'
 import Loader from '../components/Loader'
+import PaymentPanel from '../components/PaymentPanel'
 import StatusBadge from '../components/StatusBadge'
 import useApi from '../hooks/useApi'
+import { addressLines } from '../utils/address'
 import { formatDate, formatMoney } from '../utils/format'
 
 const REVIEWABLE = ['pagado', 'preparando', 'enviado', 'entregado']
@@ -13,6 +15,7 @@ export default function OrderDetail() {
   const { id } = useParams()
   const location = useLocation()
   const { data: order, setData, loading, error } = useApi(`/orders/${id}`)
+  const options = useApi('/checkout/options')
   const [msg, setMsg] = useState(location.state?.justPlaced ? { type: 'success', text: '¡Pedido creado! Completa el pago para procesarlo.' } : {})
   const [busy, setBusy] = useState(false)
   const [reviewing, setReviewing] = useState(null)
@@ -34,24 +37,6 @@ export default function OrderDetail() {
     }
   }
 
-  const pay = async (simulate) => {
-    setBusy(true)
-    setMsg({})
-    try {
-      const { data } = await api.post(`/orders/${order.id}/pay`, { simulate })
-      setData(data.order)
-      setMsg(
-        data.payment.status === 'aprobado'
-          ? { type: 'success', text: '¡Pago aprobado! Tu pedido está en proceso.' }
-          : { type: 'error', text: 'El pago fue rechazado. Puedes reintentarlo.' },
-      )
-    } catch (e) {
-      setMsg({ type: 'error', text: errorMessage(e) })
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const cancel = () => {
     if (!confirm('¿Seguro que deseas cancelar este pedido?')) return
     act(async () => {
@@ -61,6 +46,8 @@ export default function OrderDetail() {
   }
 
   const canPay = order.status === 'pendiente' && ['pendiente', 'rechazado'].includes(order.payment?.status)
+  const method = options.data?.payment_methods.find((m) => m.key === order.payment?.method)
+  const inVerification = method?.type === 'manual' && order.payment?.reference && order.status === 'pendiente'
 
   return (
     <>
@@ -101,10 +88,10 @@ export default function OrderDetail() {
 
           <div className="card">
             <h3>Envío</h3>
-            <p>
-              {order.shipping_address.street}, {order.shipping_address.city}, {order.shipping_address.department}
-              <br />
-              <span className="muted small">Tel. {order.shipping_address.phone}</span>
+            <p className="address-block">
+              {addressLines(order.shipping_address).map((line) => (
+                <span key={line}>{line}</span>
+              ))}
             </p>
             {order.shipment && (
               <p className="small">
@@ -128,27 +115,44 @@ export default function OrderDetail() {
               <span>−{formatMoney(order.discount)}</span>
             </div>
           )}
+          <div className="summary-row">
+            <span>Envío</span>
+            <span>{formatMoney(order.shipping_cost)}</span>
+          </div>
           <div className="summary-row total">
             <span>Total</span>
             <strong>{formatMoney(order.total)}</strong>
           </div>
           {order.payment && (
             <p className="small">
-              {order.payment.method} · <StatusBadge kind="payment" status={order.payment.status} />
+              {order.payment.method_label ?? order.payment.method} · <StatusBadge kind="payment" status={order.payment.status} />
+              {order.payment.reference && <span className="muted"> · Operación {order.payment.reference}</span>}
             </p>
           )}
+          {order.document && (
+            <p className="small">
+              <Link to={`/comprobante/${order.document.id}`}>
+                Ver {order.document.type === 'factura' ? 'factura' : 'boleta'} {order.document.code}
+              </Link>
+            </p>
+          )}
+          {inVerification && <Alert type="success">Recibimos tu código de operación. Estamos verificando tu pago.</Alert>}
 
           {canPay && (
-            <>
-              <button className="btn btn-lg btn-block" disabled={busy} onClick={() => pay('aprobado')}>
-                Pagar {formatMoney(order.total)}
-              </button>
-              {order.payment?.method === 'simulado' && (
-                <button className="btn btn-ghost btn-sm btn-block" disabled={busy} onClick={() => pay('rechazado')}>
-                  Simular pago rechazado
-                </button>
-              )}
-            </>
+            <PaymentPanel
+              order={order}
+              method={method}
+              onDone={(updated, payment) => {
+                setData(updated)
+                setMsg(
+                  payment.status === 'aprobado'
+                    ? { type: 'success', text: '¡Pago aprobado! Tu pedido está en proceso.' }
+                    : payment.reference
+                      ? { type: 'success', text: 'Código de operación enviado. Verificaremos tu pago en breve.' }
+                      : {},
+                )
+              }}
+            />
           )}
           {order.status === 'pendiente' && (
             <button className="btn btn-danger btn-sm btn-block" disabled={busy} onClick={cancel}>

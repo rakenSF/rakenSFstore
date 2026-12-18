@@ -19,6 +19,8 @@ class PayOrderRequest extends FormRequest
     {
         return [
             'token' => ['nullable', 'string', 'max:255'],
+            // Pagos manuales (Yape, Plin, transferencia): código de operación.
+            'reference' => ['nullable', 'string', 'max:100', 'regex:/^[A-Za-z0-9\-\s]+$/'],
             // Solo para la pasarela simulada: permite probar el flujo de pago rechazado.
             'simulate' => ['nullable', 'in:aprobado,rechazado'],
         ];

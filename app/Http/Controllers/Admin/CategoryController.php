@@ -9,6 +9,7 @@ use App\Models\Category;
 use App\Support\Slug;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\Storage;
 
 class CategoryController extends Controller
 {
@@ -51,6 +52,10 @@ class CategoryController extends Controller
 
         // Las subcategorías quedan como categorías raíz (FK nullOnDelete).
         $category->delete();
+
+        if ($category->image_path) {
+            Storage::disk('public')->delete($category->image_path);
+        }
 
         return response()->json(null, 204);
     }

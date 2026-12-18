@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\OrderStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Orders\ChangePaymentMethodRequest;
 use App\Http\Requests\Orders\PayOrderRequest;
 use App\Http\Requests\Orders\StoreOrderRequest;
 use App\Http\Resources\OrderResource;
@@ -32,7 +33,7 @@ class OrderController extends Controller
 
     public function show(Request $request, int $order): OrderResource
     {
-        return new OrderResource($this->findOwn($request, $order)->load(['items.variant', 'coupon', 'latestPayment', 'shipment']));
+        return new OrderResource($this->findOwn($request, $order)->load(['items.variant', 'coupon', 'latestPayment', 'shipment', 'document']));
     }
 
     public function store(StoreOrderRequest $request, CheckoutService $checkout): JsonResponse
@@ -44,9 +45,10 @@ class OrderController extends Controller
             $address,
             $request->validated('coupon_code'),
             $request->validated('payment_method'),
+            $request->validated('billing'),
         );
 
-        return (new OrderResource($order->load(['items', 'coupon', 'latestPayment', 'shipment'])))
+        return (new OrderResource($order->load(['items', 'coupon', 'latestPayment', 'shipment', 'document'])))
             ->response()
             ->setStatusCode(201);
     }
@@ -59,8 +61,17 @@ class OrderController extends Controller
 
         return response()->json([
             'payment' => new PaymentResource($payment),
-            'order' => new OrderResource($model->refresh()->load(['items', 'coupon', 'latestPayment', 'shipment'])),
+            'order' => new OrderResource($model->refresh()->load(['items', 'coupon', 'latestPayment', 'shipment', 'document'])),
         ]);
+    }
+
+    /** Cambia el medio de pago mientras el pedido no esté pagado. */
+    public function changePaymentMethod(ChangePaymentMethodRequest $request, int $order, PaymentService $payments): OrderResource
+    {
+        $model = $this->findOwn($request, $order);
+        $payments->changeMethod($model, $request->validated('payment_method'));
+
+        return new OrderResource($model->refresh()->load(['items', 'coupon', 'latestPayment', 'shipment', 'document']));
     }
 
     /** El cliente solo puede cancelar mientras el pedido está pendiente de pago. */
@@ -74,7 +85,7 @@ class OrderController extends Controller
 
         $model = $statuses->transition($model, OrderStatus::Cancelado);
 
-        return new OrderResource($model->load(['items', 'coupon', 'latestPayment', 'shipment']));
+        return new OrderResource($model->load(['items', 'coupon', 'latestPayment', 'shipment', 'document']));
     }
 
     private function findOwn(Request $request, int $id): Order

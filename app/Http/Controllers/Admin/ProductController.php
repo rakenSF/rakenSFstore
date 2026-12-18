@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\StockMovementType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\AdminListRequest;
 use App\Http\Requests\Admin\ProductRequest;
 use App\Http\Resources\ProductResource;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Services\StockService;
 use App\Support\Slug;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -42,12 +44,19 @@ class ProductController extends Controller
 
         $product = DB::transaction(function () use ($data) {
             $product = Product::create([
-                ...collect($data)->except('variants')->all(),
+                ...collect($data)->except(['variants', 'specs'])->all(),
                 'slug' => $data['slug'] ?? Slug::unique(Product::class, $data['name']),
             ]);
 
-            foreach ($data['variants'] ?? [] as $variant) {
-                $product->variants()->create($variant);
+            foreach ($data['variants'] ?? [] as $row) {
+                $variant = $product->variants()->create([...$row, 'stock' => 0]);
+                if ((int) $row['stock'] > 0) {
+                    app(StockService::class)->move($variant, (int) $row['stock'], StockMovementType::Ajuste, null, null, 'Stock inicial');
+                }
+            }
+
+            if (isset($data['specs'])) {
+                $this->syncSpecs($product, $data['specs']);
             }
 
             return $product;
@@ -68,7 +77,13 @@ class ProductController extends Controller
             unset($data['slug']); // un slug vacío conserva el actual
         }
 
-        $product->update($data);
+        DB::transaction(function () use ($product, $data) {
+            $product->update(collect($data)->except('specs')->all());
+
+            if (array_key_exists('specs', $data)) {
+                $this->syncSpecs($product, $data['specs']);
+            }
+        });
 
         return new ProductResource($this->loadFull($product));
     }
@@ -97,6 +112,24 @@ class ProductController extends Controller
 
     private function loadFull(Product $product): Product
     {
-        return $product->load(['category', 'brand', 'images', 'variants' => fn ($q) => $q->orderBy('id')]);
+        return $product->load(['category', 'brand', 'images', 'specs', 'variants' => fn ($q) => $q->orderBy('id')]);
+    }
+
+    /**
+     * Reemplaza las especificaciones respetando el orden recibido.
+     *
+     * @param  list<array{name: string, value: string}>  $specs
+     */
+    private function syncSpecs(Product $product, array $specs): void
+    {
+        $product->specs()->delete();
+
+        foreach (array_values($specs) as $position => $spec) {
+            $product->specs()->create([
+                'name' => trim($spec['name']),
+                'value' => trim($spec['value']),
+                'position' => $position,
+            ]);
+        }
     }
 }

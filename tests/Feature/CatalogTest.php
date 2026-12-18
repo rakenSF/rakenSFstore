@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\ProductSpec;
 use App\Models\ProductVariant;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -59,6 +61,66 @@ class CatalogTest extends TestCase
             ->assertJsonCount(2, 'variants');
 
         $this->getJson('/api/products/oculto')->assertNotFound();
+    }
+
+    public function test_filters_by_several_brands_specs_and_offers(): void
+    {
+        [$ezviz, $xiaomi, $tplink] = Brand::factory()->count(3)->create();
+
+        $camera2k = Product::factory()->for($ezviz)->create();
+        ProductVariant::factory()->for($camera2k)->create(['price' => 179, 'compare_price' => 209]);
+        ProductSpec::factory()->for($camera2k)->create(['name' => 'Resolución', 'value' => '2K']);
+
+        $camera1080 = Product::factory()->for($xiaomi)->create();
+        ProductVariant::factory()->for($camera1080)->create(['price' => 149, 'compare_price' => null]);
+        ProductSpec::factory()->for($camera1080)->create(['name' => 'Resolución', 'value' => '1080p']);
+
+        $router = Product::factory()->for($tplink)->create();
+        ProductVariant::factory()->for($router)->create(['price' => 199]);
+
+        $this->getJson("/api/products?brands[]={$ezviz->id}&brands[]={$xiaomi->id}")
+            ->assertOk()->assertJsonCount(2, 'data');
+
+        $this->getJson('/api/products?'.http_build_query(['specs' => ['Resolución' => ['2K']]]))
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $camera2k->id);
+
+        $this->getJson('/api/products?on_sale=1')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.compare_price', 209)
+            ->assertJsonPath('data.0.discount_percent', 14);
+    }
+
+    public function test_facets_count_brands_and_specs_for_the_category(): void
+    {
+        $category = Category::factory()->create(['slug' => 'camaras']);
+        $brand = Brand::factory()->create(['name' => 'EZVIZ']);
+
+        foreach (['2K', '1080p', '2K'] as $resolution) {
+            $product = Product::factory()->for($category)->for($brand)->create();
+            ProductVariant::factory()->for($product)->create(['price' => 100]);
+            ProductSpec::factory()->for($product)->create(['name' => 'Resolución', 'value' => $resolution]);
+        }
+
+        // Otra categoría: no debe contarse.
+        ProductVariant::factory()->for(Product::factory()->for($brand))->create();
+
+        $this->getJson('/api/products/facets?category=camaras')
+            ->assertOk()
+            ->assertJsonPath('brands.0.name', 'EZVIZ')
+            ->assertJsonPath('brands.0.count', 3)
+            ->assertJsonPath('specs.0.name', 'Resolución')
+            ->assertJsonCount(2, 'specs.0.values')
+            ->assertJsonPath('price.min', 100);
+    }
+
+    public function test_newsletter_subscription_is_idempotent(): void
+    {
+        $this->postJson('/api/newsletter', ['email' => 'Cliente@Correo.com'])->assertOk();
+        $this->postJson('/api/newsletter', ['email' => 'cliente@correo.com'])->assertOk();
+        $this->postJson('/api/newsletter', ['email' => 'no-es-correo'])->assertJsonValidationErrors('email');
+
+        $this->assertDatabaseCount('newsletter_subscribers', 1);
     }
 
     public function test_categories_are_returned_as_tree(): void

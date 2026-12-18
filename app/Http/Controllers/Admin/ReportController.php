@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
 use App\Enums\Role;
 use App\Http\Controllers\Controller;
@@ -9,6 +10,8 @@ use App\Http\Requests\Admin\AdminListRequest;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\ProductVariant;
+use App\Models\Purchase;
+use App\Models\SaleDocument;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Carbon;
@@ -35,11 +38,17 @@ class ReportController extends Controller
             ->pluck('total', 'status');
 
         $salesByDay = (clone $paidOrders)
-            ->selectRaw('DATE(created_at) as day, COUNT(*) as orders, SUM(total) as revenue')
+            ->selectRaw("DATE(created_at) as day, COUNT(*) as orders, SUM(total) as revenue, SUM(CASE WHEN channel = 'tienda' THEN total ELSE 0 END) as store_revenue")
             ->groupBy('day')
             ->orderBy('day')
             ->get()
-            ->map(fn ($r) => ['day' => (string) $r->day, 'orders' => (int) $r->orders, 'revenue' => round((float) $r->revenue, 2)]);
+            ->map(fn ($r) => [
+                'day' => (string) $r->day,
+                'orders' => (int) $r->orders,
+                'revenue' => round((float) $r->revenue, 2),
+                'web' => round((float) $r->revenue - (float) $r->store_revenue, 2),
+                'tienda' => round((float) $r->store_revenue, 2),
+            ]);
 
         $topProducts = OrderItem::query()
             ->join('orders', 'orders.id', '=', 'order_items.order_id')
@@ -70,8 +79,66 @@ class ReportController extends Controller
                 'stock' => $v->stock,
             ]);
 
+        // ---------- Contabilidad del período ----------
+        $igvRate = (float) config('store.documents.igv_rate', 18);
+
+        $revenueByChannel = (clone $paidOrders)
+            ->selectRaw('channel, COUNT(*) as orders, SUM(total) as revenue')
+            ->groupBy('channel')
+            ->get()
+            ->mapWithKeys(fn ($r) => [$r->channel instanceof OrderChannel ? $r->channel->value : (string) $r->channel => [
+                'orders' => (int) $r->orders,
+                'revenue' => round((float) $r->revenue, 2),
+            ]]);
+
+        // Costo de lo vendido con el costo registrado al momento de cada venta.
+        $costRow = OrderItem::query()
+            ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->whereIn('orders.status', $paid)
+            ->whereBetween('orders.created_at', [$from, $to])
+            ->selectRaw('SUM(order_items.quantity * order_items.unit_price) as sales, SUM(CASE WHEN order_items.unit_cost IS NULL THEN 0 ELSE order_items.quantity * order_items.unit_cost END) as cost, SUM(CASE WHEN order_items.unit_cost IS NULL THEN order_items.quantity * order_items.unit_price ELSE 0 END) as sales_without_cost')
+            ->first();
+
+        $productSalesNet = round(((float) $costRow->sales - (float) $costRow->sales_without_cost) / (1 + $igvRate / 100), 2);
+        $costOfSales = round((float) $costRow->cost, 2);
+
+        $purchases = Purchase::where('status', 'registrada')->whereBetween('issue_date', [$from->toDateString(), $to->toDateString()]);
+        $purchasesTotal = round((float) (clone $purchases)->sum('total'), 2);
+        $purchasesTax = round((float) (clone $purchases)->sum('tax_total'), 2);
+        $salesIgv = round((float) SaleDocument::where('status', 'emitido')->whereBetween('issued_at', [$from, $to])->sum('igv'), 2);
+
+        $salesBySeller = Order::query()
+            ->where('channel', OrderChannel::Tienda)
+            ->whereIn('status', $paid)
+            ->whereBetween('created_at', [$from, $to])
+            ->whereNotNull('seller_id')
+            ->selectRaw('seller_id, COUNT(*) as orders, SUM(total) as revenue')
+            ->groupBy('seller_id')
+            ->with('seller:id,name')
+            ->orderByDesc('revenue')
+            ->get()
+            ->map(fn ($r) => ['seller' => $r->seller?->name, 'orders' => (int) $r->orders, 'revenue' => round((float) $r->revenue, 2)]);
+
         return response()->json([
             'range' => ['from' => $from->toDateString(), 'to' => $to->toDateString()],
+            'revenue_by_channel' => [
+                'web' => $revenueByChannel['web'] ?? ['orders' => 0, 'revenue' => 0],
+                'tienda' => $revenueByChannel['tienda'] ?? ['orders' => 0, 'revenue' => 0],
+            ],
+            'accounting' => [
+                'purchases_total' => $purchasesTotal,
+                'purchases_count' => (clone $purchases)->count(),
+                'igv_purchases' => $purchasesTax,
+                'igv_sales' => $salesIgv,
+                // IGV de ventas menos crédito fiscal de compras (referencial).
+                'igv_payable' => round($salesIgv - $purchasesTax, 2),
+                'net_sales_with_cost' => $productSalesNet,
+                'cost_of_sales' => $costOfSales,
+                'gross_margin' => round($productSalesNet - $costOfSales, 2),
+                'gross_margin_percent' => $productSalesNet > 0 ? round(($productSalesNet - $costOfSales) / $productSalesNet * 100, 1) : null,
+                'inventory_value' => round((float) ProductVariant::whereNotNull('cost')->where('stock', '>', 0)->sum(DB::raw('stock * cost')), 2),
+            ],
+            'sales_by_seller' => $salesBySeller,
             'revenue' => round($revenue, 2),
             'paid_orders' => $paidCount,
             'average_ticket' => $paidCount ? round($revenue / $paidCount, 2) : 0,

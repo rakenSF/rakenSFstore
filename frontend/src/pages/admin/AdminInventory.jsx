@@ -30,7 +30,8 @@ export default function AdminInventory() {
 
   return (
     <>
-      <h1>Inventario</h1>
+      <h1>Stock</h1>
+      <p className="muted small">Para ingresar mercadería usa «Facturas de compra». Editar el stock aquí queda en el kardex como ajuste manual.</p>
       <div className="toolbar">
         <form
           onSubmit={(e) => {
@@ -67,7 +68,9 @@ export default function AdminInventory() {
                 <th>Variante</th>
                 <th>SKU</th>
                 <th>Precio</th>
+                <th>Costo prom.</th>
                 <th>Stock</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -79,6 +82,7 @@ export default function AdminInventory() {
                   <td>{v.name ?? '—'}</td>
                   <td>{v.sku}</td>
                   <td>S/ {v.price.toFixed(2)}</td>
+                  <td className="muted">{v.cost != null ? `S/ ${v.cost.toFixed(2)}` : '—'}</td>
                   <td>
                     <input
                       type="number"
@@ -90,6 +94,11 @@ export default function AdminInventory() {
                       onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                       aria-label={`Stock de ${v.sku}`}
                     />
+                  </td>
+                  <td>
+                    <Link to={`/admin/kardex?variant_id=${v.id}`} className="small">
+                      Kardex
+                    </Link>
                   </td>
                 </tr>
               ))}

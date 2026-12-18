@@ -19,6 +19,7 @@ class Payment extends Model
         return [
             'status' => PaymentStatus::class,
             'amount' => 'decimal:2',
+            'received_amount' => 'decimal:2',
         ];
     }
 

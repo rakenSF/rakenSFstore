@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['street', 'city', 'department', 'phone'])]
+#[Fillable(['recipient', 'document_number', 'street', 'reference', 'district', 'province', 'department', 'phone'])]
 class Address extends Model
 {
     use HasFactory;
@@ -20,6 +20,6 @@ class Address extends Model
     /** Copia de la dirección que se guarda en el pedido. */
     public function toSnapshot(): array
     {
-        return $this->only(['street', 'city', 'department', 'phone']);
+        return $this->only(['recipient', 'document_number', 'street', 'reference', 'district', 'province', 'department', 'phone']);
     }
 }

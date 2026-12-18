@@ -1,4 +1,4 @@
-﻿import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import api, { tokenStore } from '../api/client'
 
 const AuthContext = createContext(null)
@@ -49,7 +49,18 @@ export function AuthProvider({ children }) {
   }, [])
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, isAdmin: Boolean(user?.is_admin) }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        login,
+        register,
+        logout,
+        isAdmin: Boolean(user?.is_admin),
+        // Personal de la tienda (admin o vendedor): acceso a la caja.
+        isStaff: Boolean(user?.is_staff),
+      }}
+    >
       {children}
     </AuthContext.Provider>
   )
