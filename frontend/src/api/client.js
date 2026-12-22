@@ -9,7 +9,8 @@ export const tokenStore = {
 }
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL ?? 'http://localhost:8000/api',
+  // Mismo dominio que la tienda; en desarrollo, Vite reenvía /api a Laravel.
+  baseURL: import.meta.env.VITE_API_URL || '/api',
   headers: { Accept: 'application/json' },
 })
 
