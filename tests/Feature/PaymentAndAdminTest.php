@@ -138,6 +138,23 @@ class PaymentAndAdminTest extends TestCase
         $this->deleteJson("/api/admin/products/{$id}")->assertNoContent();
     }
 
+    public function test_admin_creates_a_product_with_price_cost_and_initial_stock_in_one_step(): void
+    {
+        $category = Category::factory()->create();
+
+        $variantId = $this->actingAs($this->admin)->postJson('/api/admin/products', [
+            'category_id' => $category->id,
+            'name' => 'Cámara Nueva',
+            'variants' => [['sku' => 'CAM-NUEVA', 'price' => 199, 'compare_price' => 249, 'cost' => 120.5, 'stock' => 8]],
+        ])->assertCreated()->json('variants.0.id');
+
+        $variant = ProductVariant::findOrFail($variantId);
+        $this->assertSame(8, $variant->stock);
+        $this->assertEquals(120.5, $variant->cost);
+        // El stock inicial queda en el kardex.
+        $this->assertDatabaseHas('stock_movements', ['variant_id' => $variantId, 'quantity' => 8]);
+    }
+
     public function test_admin_chooses_the_cover_image_by_reordering(): void
     {
         $product = $this->variant->product;
@@ -178,7 +195,33 @@ class PaymentAndAdminTest extends TestCase
             ->assertJsonPath('sales_by_day.0.tienda', 0)
             ->assertJsonPath('paid_orders', 1)
             ->assertJsonPath('orders_by_status.pagado', 1)
-            ->assertJsonPath('top_products.0.units', 2);
+            ->assertJsonPath('top_products.0.units', 2)
+            ->assertJsonPath('previous.revenue', 0)
+            ->assertJsonPath('previous.paid_orders', 0)
+            ->assertJsonPath('attention.pending_orders', 0);
+    }
+
+    public function test_reports_compare_with_the_previous_period_and_list_pending_tasks(): void
+    {
+        // Rango de 5 días (hoy y los 4 anteriores): el período anterior va del día -9 al -5.
+        $this->travelTo(now()->subDays(7));
+        $old = $this->placeOrder(1);
+        $this->actingAs($this->client)->postJson("/api/orders/{$old->id}/pay")->assertOk();
+        $this->travelBack();
+
+        $this->placeOrder(1);
+
+        $from = now()->subDays(4)->toDateString();
+        $to = now()->toDateString();
+
+        $this->actingAs($this->admin)->getJson("/api/admin/reports?from={$from}&to={$to}")
+            ->assertOk()
+            ->assertJsonPath('paid_orders', 0)
+            // 1 × S/ 50 + S/ 10 de envío en Lima.
+            ->assertJsonPath('previous.revenue', 60)
+            ->assertJsonPath('previous.paid_orders', 1)
+            ->assertJsonPath('attention.pending_orders', 1)
+            ->assertJsonPath('attention.payments_to_verify', 0);
     }
 
     public function test_deactivating_a_user_revokes_tokens(): void

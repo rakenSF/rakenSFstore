@@ -49,7 +49,10 @@ class ProductController extends Controller
             ]);
 
             foreach ($data['variants'] ?? [] as $row) {
-                $variant = $product->variants()->create([...$row, 'stock' => 0]);
+                $variant = $product->variants()->create([...collect($row)->except(['stock', 'cost'])->all(), 'stock' => 0]);
+                // El costo no se asigna en bloque: lo mantienen las compras.
+                $variant->cost = $row['cost'] ?? null;
+                $variant->save();
                 if ((int) $row['stock'] > 0) {
                     app(StockService::class)->move($variant, (int) $row['stock'], StockMovementType::Ajuste, null, null, 'Stock inicial');
                 }

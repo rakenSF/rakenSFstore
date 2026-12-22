@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import api, { errorMessage, fieldErrors } from '../../api/client'
 import Alert from '../../components/Alert'
 import Icon from '../../components/Icon'
 import Loader from '../../components/Loader'
+import ProductImage from '../../components/ProductImage'
 import useApi from '../../hooks/useApi'
 import { formatMoney } from '../../utils/format'
 
@@ -38,6 +39,227 @@ const toForm = (p) => ({
   active: p.active,
 })
 
+const EMPTY_NEW_VARIANT = { sku: '', price: '', compare_price: '', cost: '', stock: '', weight: '' }
+const MAX_PHOTOS = 8
+
+/** Enlace a partir del nombre (sin tildes ni símbolos), como lo genera el servidor. */
+const slugify = (text) =>
+  text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+
+/** Código sugerido: 4 letras de la marca (o del nombre) y 6 caracteres al azar. */
+function suggestSku(brandName, productName) {
+  const base = slugify(brandName || productName || 'prod').replace(/-/g, '').toUpperCase().slice(0, 4).padEnd(4, 'X')
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  const random = Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
+  return `${base}-${random}`
+}
+
+const marginOf = (price, cost) => {
+  const net = Number(price) / IGV
+  if (!net || cost === '' || cost == null) return null
+  return ((net - Number(cost)) / net) * 100
+}
+
+/** Categorías agrupadas por categoría principal, para el desplegable. */
+function CategoryOptions({ categories }) {
+  const parents = categories.filter((c) => !c.parent_id)
+  return parents.map((parent) => (
+    <optgroup key={parent.id} label={parent.name}>
+      <option value={parent.id}>{parent.name} (general)</option>
+      {categories
+        .filter((c) => c.parent_id === parent.id)
+        .map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+    </optgroup>
+  ))
+}
+
+/** Vista previa de la tarjeta del producto tal como aparece en la tienda. */
+function StorePreview({ name, brand, categorySlug, image, price, comparePrice }) {
+  const priceNum = Number(price) || 0
+  const compareNum = Number(comparePrice) || 0
+  const discount = compareNum > priceNum && priceNum > 0 ? Math.round((1 - priceNum / compareNum) * 100) : 0
+  return (
+    <div className="pe-preview" aria-label="Vista previa en la tienda">
+      <article className="product-card">
+        {discount > 0 && <span className="discount-badge">-{discount}%</span>}
+        <div className="product-card-img">
+          <ProductImage src={image} alt={name} category={categorySlug} />
+        </div>
+        <div className="product-card-body">
+          {brand && <span className="product-card-brand">{brand}</span>}
+          <span className="product-card-name">{name || 'Nombre del producto'}</span>
+          <div className="product-card-prices">
+            <strong className="product-card-price">{priceNum > 0 ? formatMoney(priceNum) : 'S/ —'}</strong>
+            {discount > 0 && <s className="compare-price">{formatMoney(compareNum)}</s>}
+          </div>
+          <span className="btn btn-block add-btn" aria-hidden="true">
+            <Icon name="cart" size={18} /> Agregar al carrito
+          </span>
+        </div>
+      </article>
+    </div>
+  )
+}
+
+/** Precio, costo y stock del producto nuevo (su variante principal). */
+function NewPricing({ value, onChange, errors, brandName, productName }) {
+  const set = (k) => (e) => onChange({ ...value, [k]: e.target.value })
+  const margin = marginOf(value.price, value.cost)
+  const net = Number(value.price) / IGV
+  const profit = value.cost !== '' && Number(value.price) > 0 ? net - Number(value.cost) : null
+  const discount = Number(value.compare_price) > Number(value.price) && Number(value.price) > 0 ? Math.round((1 - value.price / value.compare_price) * 100) : null
+  const err = (k) => errors[`variants.0.${k}`]
+
+  return (
+    <Section icon="cash" title="Precio y stock" hint="Lo que paga el cliente y cuántas unidades tienes hoy. Si tiene colores o capacidades, podrás agregar más variantes después.">
+      <div className="pe-grid-3">
+        <label className="field">
+          <span>Precio de venta *</span>
+          <div className={`pe-prefixed pe-prefixed-lg${err('price') ? ' has-error' : ''}`}>
+            <span>S/</span>
+            <input type="number" step="0.01" min="0" value={value.price} onChange={set('price')} required placeholder="0.00" />
+          </div>
+          <small className="muted">Con IGV incluido{Number(value.price) > 0 && ` · ${formatMoney(net)} sin IGV`}</small>
+          {err('price') && <small className="text-danger">{err('price')}</small>}
+        </label>
+        <label className="field">
+          <span>Precio anterior</span>
+          <div className="pe-prefixed pe-prefixed-lg">
+            <span>S/</span>
+            <input type="number" step="0.01" min="0" value={value.compare_price} onChange={set('compare_price')} placeholder="Opcional" />
+          </div>
+          {discount ? <small className="pe-hint-ok">Se mostrará tachado con −{discount}%</small> : <small className="muted">Para mostrar una oferta</small>}
+        </label>
+        <label className="field">
+          <span>Costo de compra</span>
+          <div className="pe-prefixed pe-prefixed-lg">
+            <span>S/</span>
+            <input type="number" step="0.01" min="0" value={value.cost} onChange={set('cost')} placeholder="Sin IGV" />
+          </div>
+          <small className="muted">Sin IGV. Luego lo actualizan tus compras.</small>
+        </label>
+      </div>
+
+      {margin != null && (
+        <div className={`pe-margin${margin < 10 ? ' is-low' : ''}`}>
+          <Icon name="trend" size={18} />
+          <span>
+            Ganas <strong>{formatMoney(profit)}</strong> por unidad · margen <strong>{margin.toFixed(1)}%</strong>
+            {margin < 10 && ' — es bajo, revisa el precio'}
+          </span>
+        </div>
+      )}
+
+      <div className="pe-grid-3">
+        <label className="field">
+          <span>Código (SKU) *</span>
+          <div className={`pe-sku${err('sku') ? ' has-error' : ''}`}>
+            <input value={value.sku} onChange={(e) => onChange({ ...value, sku: e.target.value.toUpperCase() })} required placeholder="Ej. EZVI-C6N2K" />
+            <button type="button" onClick={() => onChange({ ...value, sku: suggestSku(brandName, productName) })} title="Generar un código">
+              <Icon name="bolt" size={15} /> Generar
+            </button>
+          </div>
+          {err('sku') ? <small className="text-danger">{err('sku')}</small> : <small className="muted">Código único para buscarlo en caja y compras</small>}
+        </label>
+        <label className="field">
+          <span>Stock inicial *</span>
+          <div className="pe-prefixed pe-prefixed-end pe-prefixed-lg">
+            <input type="number" min="0" step="1" value={value.stock} onChange={set('stock')} required placeholder="0" />
+            <span>unid.</span>
+          </div>
+          <small className="muted">Queda registrado en el kardex. Si aún no llega, pon 0.</small>
+        </label>
+        <label className="field">
+          <span>Peso</span>
+          <div className="pe-prefixed pe-prefixed-end pe-prefixed-lg">
+            <input type="number" min="0" step="0.001" value={value.weight} onChange={set('weight')} placeholder="Opcional" />
+            <span>kg</span>
+          </div>
+          <small className="muted">Para calcular envíos en el futuro</small>
+        </label>
+      </div>
+    </Section>
+  )
+}
+
+/** Fotos elegidas antes de crear el producto: se suben al guardar. */
+function NewPhotos({ photos, onChange }) {
+  const [dragOver, setDragOver] = useState(false)
+
+  const addFiles = (fileList) => {
+    const files = [...fileList].filter((f) => /^image\/(jpeg|png|webp)$/.test(f.type) && f.size <= 3 * 1024 * 1024)
+    const room = MAX_PHOTOS - photos.length
+    onChange([...photos, ...files.slice(0, room).map((file) => ({ file, url: URL.createObjectURL(file) }))])
+  }
+  const remove = (i) => {
+    URL.revokeObjectURL(photos[i].url)
+    onChange(photos.filter((_, j) => j !== i))
+  }
+  const makeCover = (i) => onChange([photos[i], ...photos.filter((_, j) => j !== i)])
+
+  return (
+    <Section icon="camera" title="Fotos" hint="La primera es la portada. Ideal: cuadradas, con fondo blanco y de distintos ángulos.">
+      {photos.length > 0 && (
+        <div className="pe-photos">
+          {photos.map((ph, i) => (
+            <figure key={ph.url} className={i === 0 ? 'is-cover' : ''}>
+              <img src={ph.url} alt="" />
+              {i === 0 ? (
+                <span className="cover-badge">Portada</span>
+              ) : (
+                <button type="button" className="pe-photo-cover" onClick={() => makeCover(i)}>
+                  Hacer portada
+                </button>
+              )}
+              <button type="button" className="pe-photo-remove" onClick={() => remove(i)} aria-label="Quitar foto">
+                <Icon name="close" size={14} />
+              </button>
+            </figure>
+          ))}
+        </div>
+      )}
+      {photos.length < MAX_PHOTOS && (
+        <label
+          className={`image-drop${dragOver ? ' drag-over' : ''}`}
+          onDragOver={(e) => {
+            e.preventDefault()
+            setDragOver(true)
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault()
+            setDragOver(false)
+            addFiles(e.dataTransfer.files)
+          }}
+        >
+          <Icon name="image" size={26} />
+          <strong>Arrastra aquí las fotos o haz clic para elegirlas</strong>
+          <span className="small muted">JPG, PNG o WEBP · máx. 3 MB cada una · hasta {MAX_PHOTOS} fotos</span>
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            multiple
+            hidden
+            onChange={(e) => {
+              addFiles(e.target.files)
+              e.target.value = ''
+            }}
+          />
+        </label>
+      )}
+    </Section>
+  )
+}
+
 /** Sección con título, ayuda y contenido. */
 function Section({ icon, title, hint, aside, children }) {
   return (
@@ -61,14 +283,23 @@ export default function AdminProductEdit() {
   const { id } = useParams()
   const isNew = id === 'nuevo'
   const navigate = useNavigate()
+  const location = useLocation()
 
   const product = useApi(isNew ? null : `/admin/products/${id}`)
   const categories = useApi('/admin/categories')
   const brands = useApi('/admin/brands')
 
   const [form, setForm] = useState(EMPTY)
+  const [newVariant, setNewVariant] = useState(EMPTY_NEW_VARIANT)
+  const [photos, setPhotos] = useState([])
   const [errors, setErrors] = useState({})
-  const [msg, setMsg] = useState({})
+  const [msg, setMsg] = useState(() =>
+    location.state?.created
+      ? location.state.photoError
+        ? { type: 'error', text: `Producto creado, pero las fotos no se pudieron subir: ${location.state.photoError}. Súbelas abajo.` }
+        : { type: 'success', text: 'Producto creado con su precio, stock y fotos.' }
+      : {},
+  )
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -98,8 +329,36 @@ export default function AdminProductEdit() {
     }
     try {
       if (isNew) {
-        const { data } = await api.post('/admin/products', payload)
-        navigate(`/admin/productos/${data.id}`, { replace: true })
+        const variant = {
+          ...newVariant,
+          name: null,
+          compare_price: newVariant.compare_price === '' ? null : newVariant.compare_price,
+          cost: newVariant.cost === '' ? null : newVariant.cost,
+          weight: newVariant.weight === '' ? null : newVariant.weight,
+          stock: newVariant.stock === '' ? 0 : newVariant.stock,
+        }
+        const { data } = await api.post('/admin/products', { ...payload, variants: [variant] })
+        // Las fotos se suben después de crear el producto, en el orden elegido.
+        let photoError = null
+        if (photos.length > 0) {
+          const body = new FormData()
+          photos.forEach((ph) => body.append('images[]', ph.file))
+          try {
+            await api.post(`/admin/products/${data.id}/images`, body)
+          } catch (err) {
+            photoError = errorMessage(err)
+          }
+        }
+        photos.forEach((ph) => URL.revokeObjectURL(ph.url))
+        setPhotos([])
+        setNewVariant(EMPTY_NEW_VARIANT)
+        // La misma pantalla pasa a editar el producto creado: el aviso se muestra aquí mismo.
+        setMsg(
+          photoError
+            ? { type: 'error', text: `Producto creado, pero las fotos no se pudieron subir: ${photoError}. Súbelas abajo.` }
+            : { type: 'success', text: 'Producto creado con su precio, stock y fotos.' },
+        )
+        navigate(`/admin/productos/${data.id}`, { replace: true, state: { created: true, photoError } })
       } else {
         const { data } = await api.put(`/admin/products/${id}`, payload)
         product.setData(data)
@@ -127,10 +386,12 @@ export default function AdminProductEdit() {
   const images = p?.images ?? []
   const prices = variants.map((v) => v.price)
   const totalStock = variants.reduce((sum, v) => sum + v.stock, 0)
+  const brandName = brands.data?.find((b) => String(b.id) === String(form.brand_id))?.name
+  const categorySlug = categories.data?.find((c) => String(c.id) === String(form.category_id))?.slug
   const checklist = [
     { done: Boolean(form.name && form.category_id), label: 'Nombre y categoría' },
-    { done: variants.length > 0, label: 'Al menos una variante con precio' },
-    { done: images.length > 0, label: 'Foto de portada' },
+    { done: isNew ? Boolean(newVariant.price && newVariant.sku) : variants.length > 0, label: isNew ? 'Precio y código (SKU)' : 'Al menos una variante con precio' },
+    { done: isNew ? photos.length > 0 : images.length > 0, label: 'Foto de portada' },
     { done: form.description.trim().length >= 40, label: 'Descripción' },
     { done: form.specs.some((sp) => sp.name && sp.value), label: 'Especificaciones' },
   ]
@@ -163,21 +424,16 @@ export default function AdminProductEdit() {
                 <span>Enlace (URL)</span>
                 <div className="pe-prefixed">
                   <span>/producto/</span>
-                  <input value={form.slug} onChange={set('slug')} placeholder="se-genera-solo-con-el-nombre" />
+                  <input value={form.slug} onChange={set('slug')} placeholder={slugify(form.name) || 'se-genera-solo-con-el-nombre'} />
                 </div>
-                {errors.slug && <small className="text-danger">{errors.slug}</small>}
+                {errors.slug ? <small className="text-danger">{errors.slug}</small> : !form.slug && <small className="muted">Se crea solo a partir del nombre. Cámbialo solo si lo necesitas.</small>}
               </label>
               <div className="pe-grid-2">
                 <label className="field">
                   <span>Categoría *</span>
                   <select value={form.category_id} onChange={set('category_id')} required>
                     <option value="">Selecciona…</option>
-                    {categories.data?.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.parent ? `${c.parent.name} › ` : ''}
-                        {c.name}
-                      </option>
-                    ))}
+                    <CategoryOptions categories={categories.data ?? []} />
                   </select>
                   {errors.category_id && <small className="text-danger">{errors.category_id}</small>}
                 </label>
@@ -194,6 +450,13 @@ export default function AdminProductEdit() {
                 </label>
               </div>
             </Section>
+
+            {isNew && (
+              <>
+                <NewPricing value={newVariant} onChange={setNewVariant} errors={errors} brandName={brandName} productName={form.name} />
+                <NewPhotos photos={photos} onChange={setPhotos} />
+              </>
+            )}
 
             <Section icon="list" title="Descripción" hint="Cuenta para qué sirve y por qué conviene. Aparece en la pestaña «Descripción» de la ficha.">
               <label className="field">
@@ -277,21 +540,11 @@ export default function AdminProductEdit() {
             </Section>
           </form>
 
-          {isNew ? (
-            <div className="pe-next card">
-              <Icon name="box" size={22} />
-              <div>
-                <strong>Siguiente paso: precio, stock e imágenes</strong>
-                <p className="muted small">Crea el producto y podrás agregar sus variantes (precio y stock) y las fotos.</p>
-              </div>
-            </div>
-          ) : (
-            p && (
-              <>
-                <Images product={p} onChange={product.reload} />
-                <Variants product={p} onChange={product.reload} />
-              </>
-            )
+          {!isNew && p && (
+            <>
+              <Images product={p} onChange={product.reload} />
+              <Variants product={p} onChange={product.reload} />
+            </>
           )}
         </div>
 
@@ -306,8 +559,9 @@ export default function AdminProductEdit() {
               <input type="checkbox" role="switch" checked={form.active} onChange={set('active')} />
             </label>
             <button className="btn btn-block" form="product-form" disabled={saving || (!isNew && !dirty)}>
-              {saving ? 'Guardando…' : isNew ? 'Crear producto' : dirty ? 'Guardar cambios' : 'Todo guardado'}
+              {saving ? (isNew ? 'Creando producto…' : 'Guardando…') : isNew ? 'Crear producto' : dirty ? 'Guardar cambios' : 'Todo guardado'}
             </button>
+            {isNew && <small className="muted pe-side-note">Se crea con su precio, stock y fotos en un solo paso.</small>}
             {!isNew && (
               <div className="pe-side-links">
                 {p?.active && (
@@ -321,6 +575,20 @@ export default function AdminProductEdit() {
               </div>
             )}
           </div>
+
+          {isNew && (
+            <div className="card pe-side-card">
+              <h3>Así se verá en la tienda</h3>
+              <StorePreview
+                name={form.name}
+                brand={brandName}
+                categorySlug={categorySlug}
+                image={photos[0]?.url}
+                price={newVariant.price}
+                comparePrice={newVariant.compare_price}
+              />
+            </div>
+          )}
 
           {!isNew && p && (
             <div className="card pe-side-card">
@@ -378,12 +646,6 @@ export default function AdminProductEdit() {
 }
 
 const EMPTY_VARIANT = { name: '', sku: '', price: '', compare_price: '', cost: '', stock: '', weight: '' }
-
-const marginOf = (price, cost) => {
-  const net = Number(price) / IGV
-  if (!net || cost === '' || cost == null) return null
-  return ((net - Number(cost)) / net) * 100
-}
 
 function Variants({ product, onChange }) {
   const [editing, setEditing] = useState(product.variants.length === 0 ? 'new' : null) // null | 'new' | id

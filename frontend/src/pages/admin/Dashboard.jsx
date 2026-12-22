@@ -8,7 +8,7 @@ import StatusBadge from '../../components/StatusBadge'
 import { useAuth } from '../../context/AuthContext'
 import useApi from '../../hooks/useApi'
 import { SALES_SERIES as SERIES, capitalize, parseDay, plural } from '../../utils/chart'
-import { formatDate, formatMoney, ORDER_STATUS_LABELS } from '../../utils/format'
+import { formatDate, formatMoney } from '../../utils/format'
 
 /** Fecha local en formato YYYY-MM-DD (sin pasar por UTC). */
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -23,13 +23,6 @@ const PRESETS = [
 
 const longDate = new Intl.DateTimeFormat('es-PE', { weekday: 'long', day: 'numeric', month: 'long' })
 
-/** Período anterior de la misma duración, para comparar. */
-function previousRange(from, to) {
-  const start = parseDay(from)
-  const days = Math.round((parseDay(to) - start) / 864e5) + 1
-  return { from: ymd(addDays(start, -days)), to: ymd(addDays(start, -1)) }
-}
-
 /** Todos los días del rango, con 0 en los días sin ventas. */
 function fillDays(from, to, rows) {
   const byDay = Object.fromEntries(rows.map((r) => [r.day, r]))
@@ -41,30 +34,77 @@ function fillDays(from, to, rows) {
   return out
 }
 
-function Delta({ current, previous, invert = false }) {
-  if (previous == null || previous === 0) return <span className="delta delta-flat">Sin datos previos</span>
+function Delta({ current, previous, label }) {
+  if (!previous) return <span className="delta delta-flat">Sin ventas en {label}</span>
   const pct = ((current - previous) / Math.abs(previous)) * 100
-  if (Math.abs(pct) < 0.5) return <span className="delta delta-flat">= Igual que antes</span>
+  if (Math.abs(pct) < 0.5) return <span className="delta delta-flat">Igual que {label}</span>
   const up = pct > 0
-  const good = invert ? !up : up
   return (
-    <span className={`delta ${good ? 'delta-good' : 'delta-bad'}`}>
-      {up ? '▲' : '▼'} {Math.abs(pct).toFixed(0)}% <span className="muted">vs. período anterior</span>
+    <span className="delta">
+      <span className={`delta-pill ${up ? 'delta-good' : 'delta-bad'}`}>
+        {up ? '▲' : '▼'} {Math.abs(pct).toFixed(0)}%
+      </span>
+      <span className="muted">vs. {label}</span>
     </span>
   )
 }
 
-function Kpi({ icon, label, value, children, tone = 'blue' }) {
+/** Minigráfico de tendencia (solo decorativo: el detalle está en "Ventas por día"). */
+function Sparkline({ values }) {
+  const max = Math.max(...values)
+  if (values.length < 2 || max <= 0) return <span className="spark spark-empty" aria-hidden="true" />
+  const step = 100 / (values.length - 1)
+  const points = values.map((v, i) => `${(i * step).toFixed(2)},${(30 - (v / max) * 26).toFixed(2)}`)
+  return (
+    <svg className="spark" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
+      <path d={`M0,32 L${points.join(' L')} L100,32 Z`} className="spark-area" />
+      <polyline points={points.join(' ')} className="spark-line" vectorEffect="non-scaling-stroke" />
+    </svg>
+  )
+}
+
+function Kpi({ icon, label, value, children, footer }) {
   return (
     <div className="dash-kpi">
-      <span className={`dash-kpi-icon tone-${tone}`}>
-        <Icon name={icon} size={22} />
+      <span className="dash-kpi-label">
+        <span className="dash-kpi-icon">
+          <Icon name={icon} size={16} />
+        </span>
+        {label}
       </span>
-      <div>
-        <span className="dash-kpi-label">{label}</span>
-        <strong className="dash-kpi-value">{value}</strong>
-        {children}
+      <strong className="dash-kpi-value">{value}</strong>
+      {children}
+      {footer && <div className="dash-kpi-footer">{footer}</div>}
+    </div>
+  )
+}
+
+/** Avisos que requieren acción, sin importar el período elegido. */
+function Attention({ data }) {
+  const items = [
+    { count: data.pending_orders, text: 'pedidos pendientes', to: '/admin/pedidos?status=pendiente', icon: 'cart', tone: 'warn' },
+    { count: data.payments_to_verify, text: 'pagos por verificar', to: '/admin/pedidos?status=pendiente', icon: 'cash', tone: 'warn' },
+    { count: data.out_of_stock, text: 'variantes agotadas', to: '/admin/inventario?low_stock=0', icon: 'alert', tone: 'danger' },
+    { count: data.low_stock, text: 'con stock bajo', to: '/admin/inventario?low_stock=5', icon: 'layers', tone: 'info' },
+  ].filter((i) => i.count > 0)
+
+  if (items.length === 0) {
+    return (
+      <div className="dash-attention dash-attention-ok">
+        <Icon name="checkCircle" size={18} /> Todo al día: no hay pedidos ni pagos pendientes y el stock está bien.
       </div>
+    )
+  }
+  return (
+    <div className="dash-attention">
+      <span className="dash-attention-title">Requiere tu atención</span>
+      {items.map((i) => (
+        <Link key={i.text} to={i.to} className={`attn attn-${i.tone}`}>
+          <Icon name={i.icon} size={16} />
+          <strong>{i.count}</strong> {i.text}
+          <Icon name="arrowRight" size={14} />
+        </Link>
+      ))}
     </div>
   )
 }
@@ -88,43 +128,33 @@ export default function Dashboard() {
   const presetDef = PRESETS.find((p) => p.key === preset)
   const range = presetDef ? (([f, t]) => ({ from: ymd(f), to: ymd(t) }))(presetDef.range(today)) : custom
 
+  // Un solo reporte trae el período, el anterior (para comparar) y los avisos.
   const { data, loading, error } = useApi('/admin/reports', range)
-  const previous = useApi('/admin/reports', previousRange(range.from, range.to))
   const recent = useApi('/admin/orders', { per_page: 6 })
 
-  const prev = previous.data
+  const prev = data?.previous
+  const prevLabel = presetDef?.key === 'hoy' ? 'ayer' : 'el período anterior'
   const days = data ? fillDays(data.range.from, data.range.to, data.sales_by_day) : []
   const channels = data?.revenue_by_channel
   const channelTotal = channels ? channels.web.revenue + channels.tienda.revenue : 0
-  const pendingCount = data?.orders_by_status.pendiente ?? 0
   const maxUnits = Math.max(1, ...(data?.top_products ?? []).map((p) => p.units))
   const statusTotal = data ? Object.values(data.orders_by_status).reduce((a, b) => a + b, 0) : 0
+  const marginPct = data?.accounting.gross_margin_percent
 
   return (
     <div className="dash">
-      <header className="dash-hero">
+      <header className="dash-head">
         <div>
           <span className="dash-date">{capitalize(longDate.format(today))}</span>
           <h1>Hola, {user?.name?.split(' ')[0] ?? 'admin'}</h1>
-          <p>
-            {pendingCount > 0 ? (
-              <>
-                Tienes <Link to="/admin/pedidos?status=pendiente">{pendingCount} pedidos pendientes</Link> por revisar.
-              </>
-            ) : (
-              'Todo al día: no hay pedidos pendientes.'
-            )}
-          </p>
+          <p>Así va tu negocio. Elige el período para ver ventas, ganancias y stock.</p>
         </div>
-        <div className="dash-actions">
-          <Link to="/caja" className="dash-action">
-            <Icon name="store" size={20} /> Nueva venta
+        <div className="dash-head-actions">
+          <Link to="/admin/compras/nueva" className="btn btn-ghost">
+            <Icon name="receipt" size={18} /> Registrar compra
           </Link>
-          <Link to="/admin/compras/nueva" className="dash-action">
-            <Icon name="receipt" size={20} /> Registrar compra
-          </Link>
-          <Link to="/admin/productos/nuevo" className="dash-action">
-            <Icon name="plus" size={20} /> Nuevo producto
+          <Link to="/admin/productos/nuevo" className="btn">
+            <Icon name="plus" size={18} /> Nuevo producto
           </Link>
         </div>
       </header>
@@ -148,33 +178,46 @@ export default function Dashboard() {
           </button>
         </div>
         {!presetDef && (
-          <div className="row">
-            <input type="date" id="dash-from" value={custom.from} max={custom.to} onChange={(e) => setCustom({ ...custom, from: e.target.value })} aria-label="Desde" />
-            <input type="date" id="dash-to" value={custom.to} min={custom.from} max={ymd(today)} onChange={(e) => setCustom({ ...custom, to: e.target.value })} aria-label="Hasta" />
+          <div className="dash-dates">
+            <input type="date" value={custom.from} max={custom.to} onChange={(e) => setCustom({ ...custom, from: e.target.value })} aria-label="Desde" />
+            <span className="muted">a</span>
+            <input type="date" value={custom.to} min={custom.from} max={ymd(today)} onChange={(e) => setCustom({ ...custom, to: e.target.value })} aria-label="Hasta" />
           </div>
         )}
+        {data && <span className="dash-range muted small">{plural(days.length, 'día')} · {formatMoney(data.revenue)} en ventas pagadas</span>}
       </div>
 
       <Alert>{error}</Alert>
-      {loading || !data ? (
-        <Loader />
+      {!data ? (
+        loading && <Loader />
       ) : (
-        <>
+        <div className={`dash-body${loading ? ' is-refreshing' : ''}`}>
+          <Attention data={data.attention} />
+
           <section className="dash-kpis">
-            <Kpi icon="trend" label="Ingresos" value={formatMoney(data.revenue)}>
-              <Delta current={data.revenue} previous={prev?.revenue} />
+            <Kpi icon="trend" label="Ingresos" value={formatMoney(data.revenue)} footer={<Sparkline values={days.map((d) => d.revenue)} />}>
+              <Delta current={data.revenue} previous={prev?.revenue} label={prevLabel} />
             </Kpi>
-            <Kpi icon="cart" label="Ventas pagadas" value={data.paid_orders} tone="violet">
-              <Delta current={data.paid_orders} previous={prev?.paid_orders} />
+            <Kpi icon="cart" label="Ventas pagadas" value={data.paid_orders} footer={<Sparkline values={days.map((d) => d.orders)} />}>
+              <Delta current={data.paid_orders} previous={prev?.paid_orders} label={prevLabel} />
             </Kpi>
-            <Kpi icon="tag" label="Ticket promedio" value={formatMoney(data.average_ticket)} tone="aqua">
-              <Delta current={data.average_ticket} previous={prev?.average_ticket} />
+            <Kpi
+              icon="tag"
+              label="Ticket promedio"
+              value={formatMoney(data.average_ticket)}
+              footer={<span className="muted small">{plural(data.new_customers, 'cliente nuevo', 'clientes nuevos')} en el período</span>}
+            >
+              <Delta current={data.average_ticket} previous={prev?.average_ticket} label={prevLabel} />
             </Kpi>
             <Kpi
               icon="gem"
               label="Margen bruto"
-              value={data.accounting.gross_margin_percent != null ? `${data.accounting.gross_margin_percent}%` : '—'}
-              tone="green"
+              value={marginPct != null ? `${marginPct}%` : '—'}
+              footer={
+                <span className="meter" aria-hidden="true">
+                  <span style={{ width: `${Math.min(100, Math.max(0, marginPct ?? 0))}%` }} />
+                </span>
+              }
             >
               <span className="delta delta-flat">{formatMoney(data.accounting.gross_margin)} de ganancia</span>
             </Kpi>
@@ -334,7 +377,7 @@ export default function Dashboard() {
                   <dd>{formatMoney(Math.abs(data.accounting.igv_payable))}</dd>
                 </div>
               </dl>
-              <p className="small muted">Referencial: confírmalo con tu contador.</p>
+              <p className="dash-note">Referencial: confírmalo con tu contador.</p>
             </article>
 
             <article className="dash-card dash-money">
@@ -361,7 +404,7 @@ export default function Dashboard() {
             </article>
           </section>
 
-          <section className="dash-grid dash-grid-2">
+          <section className="dash-grid dash-grid-main">
             <article className="dash-card">
               <div className="dash-card-head">
                 <h2>Productos más vendidos</h2>
@@ -392,98 +435,114 @@ export default function Dashboard() {
               )}
             </article>
 
-            <article className="dash-card">
-              <div className="dash-card-head">
-                <h2>Stock por reponer</h2>
-                <Link to="/admin/inventario?low_stock=5" className="small">
-                  Ver stock <Icon name="arrowRight" size={14} />
-                </Link>
-              </div>
-              {data.low_stock.length === 0 ? (
-                <p className="dash-empty">
-                  <Icon name="checkCircle" size={20} /> Todos los productos tienen más de 5 unidades.
-                </p>
-              ) : (
-                <ul className="stock-list">
-                  {data.low_stock.map((v) => (
-                    <li key={v.id}>
-                      <span className="grow">
-                        {v.product} {v.name && <span className="muted">({v.name})</span>}
-                        <span className="muted small">{v.sku}</span>
-                      </span>
-                      <span className={`stock-pill ${v.stock === 0 ? 'out' : 'low'}`}>{v.stock === 0 ? 'Agotado' : `${v.stock} u.`}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {data.low_stock.length > 0 && (
-                <Link to="/admin/compras/nueva" className="btn btn-sm btn-block dash-restock">
-                  <Icon name="receipt" size={16} /> Registrar compra para reponer
-                </Link>
-              )}
-            </article>
-          </section>
-
-          <section className="dash-grid dash-grid-2">
-            <article className="dash-card">
-              <div className="dash-card-head">
-                <h2>Últimos pedidos</h2>
-                <Link to="/admin/pedidos" className="small">
-                  Ver todos <Icon name="arrowRight" size={14} />
-                </Link>
-              </div>
-              <ul className="recent-list">
-                {recent.data?.data.map((o) => (
-                  <li key={o.id}>
-                    <Link to={`/admin/pedidos/${o.id}`} className="recent-id">
-                      #{o.id}
+            <div className="dash-stack">
+              <article className="dash-card">
+                <div className="dash-card-head">
+                  <h2>Stock por reponer</h2>
+                  <Link to="/admin/inventario?low_stock=5" className="small">
+                    Ver stock <Icon name="arrowRight" size={14} />
+                  </Link>
+                </div>
+                {data.low_stock.length === 0 ? (
+                  <p className="dash-empty">
+                    <Icon name="checkCircle" size={20} /> Todo con más de 5 unidades.
+                  </p>
+                ) : (
+                  <>
+                    <ul className="stock-list">
+                      {data.low_stock.slice(0, 6).map((v) => (
+                        <li key={v.id}>
+                          <span className="grow">
+                            {v.product} {v.name && <span className="muted">({v.name})</span>}
+                            <span className="muted small">{v.sku}</span>
+                          </span>
+                          <span className={`stock-pill ${v.stock === 0 ? 'out' : 'low'}`}>{v.stock === 0 ? 'Agotado' : `${v.stock} u.`}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <Link to="/admin/compras/nueva" className="btn btn-sm btn-block dash-restock">
+                      <Icon name="receipt" size={16} /> Registrar compra para reponer
                     </Link>
-                    <span className="grow">
-                      {o.channel === 'tienda' ? `Tienda · ${o.seller?.name ?? ''}` : (o.user?.name ?? 'Cliente')}
-                      <span className="muted small">{formatDate(o.created_at)}</span>
-                    </span>
-                    <StatusBadge status={o.status} />
-                    <strong className="recent-total">{formatMoney(o.total)}</strong>
-                  </li>
-                ))}
-                {recent.data?.data.length === 0 && <li className="dash-empty">Aún no hay pedidos.</li>}
-              </ul>
-            </article>
+                  </>
+                )}
+              </article>
 
-            <article className="dash-card">
-              <div className="dash-card-head">
-                <h2>Ventas por vendedor</h2>
-                <Link to="/caja/ventas" className="small">
-                  Ventas en tienda <Icon name="arrowRight" size={14} />
-                </Link>
-              </div>
-              {data.sales_by_seller.length === 0 ? (
-                <p className="dash-empty">Sin ventas en tienda física en este período.</p>
-              ) : (
-                <ul className="seller-list">
-                  {data.sales_by_seller.map((s) => (
-                    <li key={s.seller}>
-                      <span className="avatar">{initials(s.seller)}</span>
-                      <span className="grow">
-                        {s.seller}
-                        <span className="muted small">{plural(s.orders, 'venta')}</span>
-                      </span>
-                      <strong>{formatMoney(s.revenue)}</strong>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="dash-mini">
-                <span>
-                  <Icon name="user" size={16} /> {plural(data.new_customers, 'cliente nuevo', 'clientes nuevos')}
-                </span>
-                <span>
-                  <Icon name="clock" size={16} /> {ORDER_STATUS_LABELS.pendiente}: {pendingCount}
-                </span>
-              </div>
-            </article>
+              <article className="dash-card">
+                <div className="dash-card-head">
+                  <h2>Ventas por vendedor</h2>
+                  <Link to="/caja/ventas" className="small">
+                    Ventas en tienda <Icon name="arrowRight" size={14} />
+                  </Link>
+                </div>
+                {data.sales_by_seller.length === 0 ? (
+                  <p className="dash-empty">Sin ventas en tienda física en este período.</p>
+                ) : (
+                  <ul className="seller-list">
+                    {data.sales_by_seller.map((s) => (
+                      <li key={s.seller}>
+                        <span className="avatar">{initials(s.seller)}</span>
+                        <span className="grow">
+                          {s.seller}
+                          <span className="muted small">{plural(s.orders, 'venta')}</span>
+                        </span>
+                        <strong>{formatMoney(s.revenue)}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </article>
+            </div>
           </section>
-        </>
+
+          <article className="dash-card">
+            <div className="dash-card-head">
+              <h2>Últimos pedidos</h2>
+              <Link to="/admin/pedidos" className="small">
+                Ver todos <Icon name="arrowRight" size={14} />
+              </Link>
+            </div>
+            {recent.data?.data.length === 0 ? (
+              <p className="dash-empty">Aún no hay pedidos.</p>
+            ) : (
+              <div className="table-wrap">
+                <table className="table dash-orders">
+                  <thead>
+                    <tr>
+                      <th>Pedido</th>
+                      <th>Cliente</th>
+                      <th>Canal</th>
+                      <th>Fecha</th>
+                      <th>Estado</th>
+                      <th className="num">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recent.data?.data.map((o) => (
+                      <tr key={o.id}>
+                        <td>
+                          <Link to={`/admin/pedidos/${o.id}`} className="recent-id">
+                            #{o.id}
+                          </Link>
+                        </td>
+                        <td>{o.channel === 'tienda' ? (o.seller?.name ?? 'Venta en tienda') : (o.user?.name ?? o.customer?.name ?? 'Invitado')}</td>
+                        <td>
+                          <span className={`channel-tag channel-${o.channel}`}>{o.channel === 'tienda' ? 'Tienda física' : 'Web'}</span>
+                        </td>
+                        <td className="muted">{formatDate(o.created_at)}</td>
+                        <td>
+                          <StatusBadge status={o.status} />
+                        </td>
+                        <td className="num">
+                          <strong>{formatMoney(o.total)}</strong>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </article>
+        </div>
       )}
     </div>
   )

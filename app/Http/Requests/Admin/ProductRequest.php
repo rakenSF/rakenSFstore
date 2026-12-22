@@ -39,6 +39,7 @@ class ProductRequest extends FormRequest
             'variants.*.sku' => ['required', 'string', 'max:64', 'distinct', 'unique:product_variants,sku'],
             'variants.*.price' => ['required', 'numeric', 'min:0', 'max:9999999'],
             'variants.*.compare_price' => ['nullable', 'numeric', 'min:0', 'max:9999999'],
+            'variants.*.cost' => ['nullable', 'numeric', 'min:0', 'max:9999999'],
             'variants.*.stock' => ['required', 'integer', 'min:0', 'max:1000000'],
             'variants.*.weight' => ['nullable', 'numeric', 'min:0', 'max:99999'],
         ];

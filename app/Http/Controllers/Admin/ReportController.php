@@ -29,8 +29,11 @@ class ReportController extends Controller
         $orders = Order::whereBetween('created_at', [$from, $to]);
         $paidOrders = (clone $orders)->whereIn('status', $paid);
 
-        $revenue = (float) (clone $paidOrders)->sum('total');
-        $paidCount = (clone $paidOrders)->count();
+        $summary = $this->paidSummary($from, $to, $paid);
+
+        // Período anterior de la misma duración, para comparar sin pedir el reporte dos veces.
+        $days = (int) $from->diffInDays($to->copy()->startOfDay()) + 1;
+        $previous = $this->paidSummary($from->copy()->subDays($days), $from->copy()->subSecond(), $paid);
 
         $byStatus = (clone $orders)
             ->select('status', DB::raw('COUNT(*) as total'))
@@ -139,14 +142,57 @@ class ReportController extends Controller
                 'inventory_value' => round((float) ProductVariant::whereNotNull('cost')->where('stock', '>', 0)->sum(DB::raw('stock * cost')), 2),
             ],
             'sales_by_seller' => $salesBySeller,
-            'revenue' => round($revenue, 2),
-            'paid_orders' => $paidCount,
-            'average_ticket' => $paidCount ? round($revenue / $paidCount, 2) : 0,
+            ...$summary,
+            'previous' => $previous,
+            'attention' => $this->attention(),
             'orders_by_status' => collect(OrderStatus::values())->mapWithKeys(fn ($s) => [$s => (int) ($byStatus[$s] ?? 0)]),
             'new_customers' => User::where('role', Role::Cliente)->whereBetween('created_at', [$from, $to])->count(),
             'sales_by_day' => $salesByDay,
             'top_products' => $topProducts,
             'low_stock' => $lowStock,
         ]);
+    }
+
+    /**
+     * Ingresos, ventas pagadas y ticket promedio de un rango, en una sola consulta.
+     *
+     * @param  list<string>  $paidStatuses
+     * @return array{revenue: float, paid_orders: int, average_ticket: float}
+     */
+    private function paidSummary(Carbon $from, Carbon $to, array $paidStatuses): array
+    {
+        $row = Order::whereBetween('created_at', [$from, $to])
+            ->whereIn('status', $paidStatuses)
+            ->selectRaw('COUNT(*) as orders, COALESCE(SUM(total), 0) as revenue')
+            ->first();
+
+        $count = (int) $row->orders;
+        $revenue = round((float) $row->revenue, 2);
+
+        return [
+            'revenue' => $revenue,
+            'paid_orders' => $count,
+            'average_ticket' => $count ? round($revenue / $count, 2) : 0,
+        ];
+    }
+
+    /**
+     * Tareas pendientes del negocio, sin importar el período elegido.
+     *
+     * @return array{pending_orders: int, payments_to_verify: int, low_stock: int, out_of_stock: int}
+     */
+    private function attention(): array
+    {
+        $pending = Order::where('status', OrderStatus::Pendiente);
+
+        return [
+            'pending_orders' => (clone $pending)->count(),
+            // Pagos con Yape, Plin o transferencia que ya enviaron su código y esperan confirmación.
+            'payments_to_verify' => (clone $pending)
+                ->whereHas('latestPayment', fn ($payment) => $payment->whereNotNull('reference'))
+                ->count(),
+            'low_stock' => ProductVariant::whereBetween('stock', [1, 5])->count(),
+            'out_of_stock' => ProductVariant::where('stock', '<=', 0)->count(),
+        ];
     }
 }

@@ -1,13 +1,14 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { errorMessage } from '../api/client'
 import Alert from '../components/Alert'
 import Icon from '../components/Icon'
 import Loader from '../components/Loader'
 import ProductCard from '../components/ProductCard'
+import { PaymentLogo } from '../components/PaymentPanel'
 import ProductGallery from '../components/ProductGallery'
 import Stars from '../components/Stars'
-import { FAQ, iconForCategory } from '../config/store'
+import { FAQ, WHATSAPP_NUMBER } from '../config/store'
 import { useCart } from '../context/CartContext'
 import { useFavorites } from '../context/FavoritesContext'
 import useApi from '../hooks/useApi'
@@ -57,9 +58,13 @@ export default function ProductDetail() {
 function ProductView({ product }) {
   const { add } = useCart()
   const { isFavorite, toggle } = useFavorites()
+  const navigate = useNavigate()
+  const options = useApi('/checkout/options')
+  const methods = options.data?.payment_methods ?? []
 
   const [variantId, setVariantId] = useState(null)
   const [qty, setQty] = useState(1)
+  const [qtyNote, setQtyNote] = useState('')
   const [tab, setTab] = useState('description')
   const [msg, setMsg] = useState({ type: '', text: '' })
   const [adding, setAdding] = useState(false)
@@ -71,11 +76,12 @@ function ProductView({ product }) {
     variant?.compare_price > variant?.price ? Math.round((1 - variant.price / variant.compare_price) * 100) : null
   const favorite = isFavorite(product.slug)
 
-  const addToCart = async () => {
+  const addToCart = async (goToCheckout = false) => {
     setAdding(true)
     setMsg({})
     try {
-      await add(variant.id, qty)
+      await add(variant.id, Number(qty) || 1)
+      if (goToCheckout) return navigate('/checkout')
       setMsg({ type: 'success', text: 'Producto agregado al carrito.' })
     } catch (e) {
       setMsg({ type: 'error', text: errorMessage(e) })
@@ -84,7 +90,28 @@ function ProductView({ product }) {
     }
   }
 
-  const changeQty = (delta) => setQty((q) => Math.max(1, Math.min(q + delta, variant?.stock || 1)))
+  const changeQty = (delta) => {
+    setQtyNote('')
+    setQty((q) => Math.max(1, Math.min((Number(q) || 0) + delta, variant?.stock || 1)))
+  }
+
+  // Cantidad escrita a mano: si pasa del stock disponible, se ajusta al máximo que hay.
+  const typeQty = (text) => {
+    const digits = text.replace(/\D/g, '')
+    if (digits === '') {
+      setQty('')
+      return
+    }
+    const max = variant?.stock || 1
+    const wanted = Number(digits)
+    if (wanted > max) {
+      setQty(max)
+      setQtyNote(`Solo hay ${max} ${max === 1 ? 'unidad disponible' : 'unidades disponibles'}. Ajustamos la cantidad.`)
+    } else {
+      setQty(Math.max(1, wanted))
+      setQtyNote('')
+    }
+  }
 
   return (
     <>
@@ -156,6 +183,7 @@ function ProductView({ product }) {
                     onClick={() => {
                       setVariantId(v.id)
                       setQty(1)
+                      setQtyNote('')
                     }}
                   >
                     {v.name ?? v.sku}
@@ -167,27 +195,65 @@ function ProductView({ product }) {
 
           <div className="buy-row">
             <div className="qty-stepper" role="group" aria-label="Cantidad">
-              <button type="button" onClick={() => changeQty(-1)} disabled={qty <= 1} aria-label="Quitar uno">
+              <button type="button" onClick={() => changeQty(-1)} disabled={Number(qty) <= 1} aria-label="Quitar uno">
                 <Icon name="minus" size={16} />
               </button>
-              <span aria-live="polite">{qty}</span>
-              <button type="button" onClick={() => changeQty(1)} disabled={!inStock || qty >= variant.stock} aria-label="Agregar uno">
+              <input
+                className="qty-input"
+                type="text"
+                inputMode="numeric"
+                value={qty}
+                onChange={(e) => typeQty(e.target.value)}
+                onBlur={() => qty === '' && setQty(1)}
+                onFocus={(e) => e.target.select()}
+                disabled={!inStock}
+                aria-label="Cantidad"
+              />
+              <button type="button" onClick={() => changeQty(1)} disabled={!inStock || Number(qty) >= variant.stock} aria-label="Agregar uno">
                 <Icon name="plus" size={16} />
               </button>
             </div>
-            <button type="button" className="btn btn-lg buy-btn" disabled={!inStock || adding} onClick={addToCart}>
+            <button type="button" className="btn btn-lg buy-btn" disabled={!inStock || adding} onClick={() => addToCart()}>
               <Icon name="cart" size={20} /> {adding ? 'Agregando…' : 'Agregar al carrito'}
             </button>
           </div>
-          <button type="button" className={`link-btn fav-link${favorite ? ' on' : ''}`} onClick={() => toggle(product.slug)}>
-            <Icon name="heart" size={18} /> {favorite ? 'En tus favoritos' : 'Agregar a favoritos'}
+          {qtyNote && (
+            <p className="qty-note" role="status">
+              <Icon name="alert" size={15} /> {qtyNote}
+            </p>
+          )}
+          <button type="button" className="btn btn-lg btn-block buy-now" disabled={!inStock || adding} onClick={() => addToCart(true)}>
+            Comprar ahora <Icon name="arrowRight" size={18} />
           </button>
+
+          <div className="product-secondary">
+            <button type="button" className={`link-btn fav-link${favorite ? ' on' : ''}`} onClick={() => toggle(product.slug)}>
+              <Icon name="heart" size={18} /> {favorite ? 'En tus favoritos' : 'Agregar a favoritos'}
+            </button>
+            <a
+              className="link-btn wa-link"
+              href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(`Hola, quiero consultar por: ${product.name} (SKU ${variant?.sku ?? ''})`)}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <Icon name="whatsapp" size={18} /> Consultar por WhatsApp
+            </a>
+          </div>
 
           <Alert type={msg.type}>{msg.text}</Alert>
           {msg.type === 'success' && (
             <Link to="/carrito" className="btn btn-ghost btn-block">
               Ir al carrito <Icon name="arrowRight" size={16} />
             </Link>
+          )}
+
+          {methods.length > 0 && (
+            <div className="product-pay">
+              <span className="small muted">Paga con</span>
+              {methods.map((m) => (
+                <PaymentLogo key={m.key} method={m} />
+              ))}
+            </div>
           )}
 
           <p className="small muted sku">SKU: {variant?.sku}</p>
@@ -213,19 +279,9 @@ function ProductView({ product }) {
 
         <div className="tab-panel" role="tabpanel">
           {tab === 'description' && (
-            <div className="description-layout">
-              <div>
-                <h3>Descripción del producto</h3>
-                <p>{product.description || 'Pronto agregaremos la descripción de este producto.'}</p>
-              </div>
-              <aside className="description-promo">
-                <Icon name={iconForCategory(categorySlug)} size={48} />
-                <span>
-                  <strong>Garantía oficial</strong>
-                  <br />
-                  Producto original {product.brand && `de ${product.brand.name}`}
-                </span>
-              </aside>
+            <div className="description-text">
+              <h3>Descripción del producto</h3>
+              <p>{product.description || 'Pronto agregaremos la descripción de este producto.'}</p>
             </div>
           )}
 

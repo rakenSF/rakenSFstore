@@ -151,13 +151,16 @@ function PromoBanner() {
   )
 }
 
-function ProductRow({ title, params, link }) {
+function ProductRow({ eyebrow, title, params, link }) {
   const products = useApi('/products', params)
 
   return (
     <section className="section">
       <div className="section-head section-title">
-        <h2>{title}</h2>
+        <div>
+          {eyebrow && <span className="eyebrow">{eyebrow}</span>}
+          <h2>{title}</h2>
+        </div>
         <Link to={link}>
           Ver todos <Icon name="arrowRight" size={16} />
         </Link>
@@ -166,7 +169,7 @@ function ProductRow({ title, params, link }) {
       {products.loading ? (
         <Loader />
       ) : (
-        <div className="grid grid-5">
+        <div className="grid grid-4">
           {products.data?.data.map((p) => (
             <ProductCard key={p.id} product={p} />
           ))}
@@ -206,12 +209,18 @@ export default function Home() {
       {!banners.loading && (stripBanners.length > 0 ? <BannerCarousel banners={stripBanners} variant="strip" /> : <PromoBanner />)}
 
       <ProductRow
-        title="Productos más vendidos"
-        params={{ per_page: 5, sort: 'best_selling', in_stock: 1 }}
+        eyebrow="Lo que más eligen nuestros clientes"
+        title="Más vendidos"
+        params={{ per_page: 4, sort: 'best_selling', in_stock: 1 }}
         link="/catalogo?sort=best_selling"
       />
 
-      <ProductRow title="Ofertas de la semana" params={{ per_page: 5, on_sale: 1, in_stock: 1 }} link="/catalogo?on_sale=1" />
+      <ProductRow
+        eyebrow="Precios especiales por tiempo limitado"
+        title="Ofertas de la semana"
+        params={{ per_page: 4, on_sale: 1, in_stock: 1 }}
+        link="/catalogo?on_sale=1"
+      />
 
       <section className="benefits" aria-label="Beneficios">
         {BENEFITS.map((b) => (

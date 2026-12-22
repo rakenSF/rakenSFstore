@@ -132,7 +132,17 @@ export default function Layout() {
 
   const whatsappUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(WHATSAPP_MESSAGE)}`
 
-  // La caja de la tienda física usa toda la pantalla, sin la cabecera ni el pie de la tienda.
+  // La caja y el panel admin usan toda la pantalla, sin la cabecera ni el pie de la tienda.
+  if (location.pathname.startsWith('/admin')) {
+    return (
+      <div className="app app-admin">
+        <Suspense fallback={<Loader />}>
+          <Outlet />
+        </Suspense>
+      </div>
+    )
+  }
+
   if (location.pathname.startsWith('/caja')) {
     return (
       <div className="app app-pos">
